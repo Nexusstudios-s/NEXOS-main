@@ -1,6 +1,6 @@
 local VH = _G.VoidHub or {}
 local State = {}
-State.networkPaused = true
+State.networkPaused = false
 
 State.playerCards = {}
 State.consoleLogs = {}
