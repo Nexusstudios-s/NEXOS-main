@@ -161,6 +161,7 @@ _G.VoidHub = {}
 if getgenv then pcall(function() getgenv().VoidHub = _G.VoidHub end) end
 
 local Wallpapers = {
+    "https://i.imgur.com/h7i9rXC.png",
     "https://i.pinimg.com/736x/3d/60/f1/3d60f1d1d3d16d222b0e9944cc26c631.jpg",
     "https://i.pinimg.com/1200x/28/e2/57/28e257b746182ca3b70ce04f2785a35f.jpg",
     "https://i.pinimg.com/736x/7f/17/d8/7f17d86c487a8a1072122d3a084d7e6f.jpg",
@@ -258,8 +259,9 @@ local function loadRemoteWallpaper(url)
         pcall(makefolder, folder)
     end
 
-    local imageHash = url:match("([^/]+)%.jpg$") or tostring(math.random(1000, 9999))
-    local localPath = string.format("%s/wp_%s.jpg", folder, imageHash)
+    local imageHash = url:match("([^/]+)%.%w+$") or tostring(math.random(1000, 9999))
+    local extension = url:match("%.([%w]+)$") or "jpg"
+    local localPath = string.format("%s/wp_%s.%s", folder, imageHash, extension)
 
     if hasFs and isfile(localPath) then
         local ok, asset = pcall(customAssetFn, localPath)
@@ -323,7 +325,7 @@ end
 local function loadLocalWallpaper(url, cachedOnly)
     local asset = getcustomasset or getsynasset
     if not asset then return end
-    local id = url:match("([^/]+)%.jpg$")
+    local id = url:match("([^/]+)%.%w+$")
     local item = bundledWallpapers[id]
     if not item then return end
     local path = "NexOs_Assets/wp_" .. id .. ".jpg"
