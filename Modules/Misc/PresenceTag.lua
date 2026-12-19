@@ -20,6 +20,28 @@ local ADMIN_COLOR    = Color3.fromRGB(255, 214, 64)
 local SUB_ADMIN_COLOR= Color3.fromRGB(255, 150, 70)
 -- ============================
 
+-- Arranque automatico del chat y de las etiquetas (respeta la EULA: no la acepta por ti)
+local AUTO_ENABLE_NETWORK = true
+if AUTO_ENABLE_NETWORK then
+    task.spawn(function()
+        local UI = VH.UI
+        local waited = 0
+        while State.uiRunning ~= false and waited < 300 do
+            if S.EulaAccepted == true and UI and UI.moduleButtons
+                and UI.moduleButtons["Network Chat Hub"] and UI.moduleButtons["Network User Tags"] then
+                break
+            end
+            task.wait(1); waited += 1
+        end
+        if waited >= 300 or State.uiRunning == false then return end
+        task.wait(2)
+        for _, name in ipairs({"Network User Tags", "Network Chat Hub"}) do
+            local b = UI.moduleButtons[name]
+            if b and b.IsActive and not b.IsActive() then pcall(b.SetActive, true) end
+        end
+    end)
+end
+
 local allowed = ALLOW_ALL_GAMES or (_G.NexOs_TagPlaces and _G.NexOs_TagPlaces[game.PlaceId])
     or ALLOWED_PLACE_IDS[game.PlaceId] or ALLOWED_UNIVERSE_IDS[game.GameId]
 if not allowed or S.ShowPresenceTag == false then return end

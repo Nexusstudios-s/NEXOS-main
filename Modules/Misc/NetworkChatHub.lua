@@ -22,7 +22,7 @@ local REMOTE_URL = "https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/
 -- Se elimino el respaldo de terceros: ejecutaba codigo ajeno con loadstring si GitHub fallaba.
 local FALLBACK_URL = nil
 -- true = si existe NexOs/CompatibleScripts/Chathub.lua (tu copia con TU Supabase) se usa esa y NO se descarga ni sobrescribe nada.
-local LOCAL_FIRST = true
+local LOCAL_FIRST = false
 local CACHE_FILE = "chatroom_cache.lua"
 
 local function httpFetchFresh(url)

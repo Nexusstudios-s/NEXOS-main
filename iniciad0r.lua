@@ -808,7 +808,9 @@ local Modules = {
     "Modules/Misc/AdonisBypass",
     "Modules/Misc/ChatEdit",
     "Modules/Misc/VCBooster",
-    "Modules/Misc/MobileFloatingBinds"
+    "Modules/Misc/MobileFloatingBinds",
+    "Modules/Misc/PresenceTag",
+    "Modules/Misc/UIPolish"
 }
 
 local hasFileSystem = (writefile and readfile and isfile and makefolder and isfolder)
