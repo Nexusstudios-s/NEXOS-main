@@ -1,0 +1,3151 @@
+local VH = _G.VoidHub
+local Utils = {}
+
+local Services = VH.Services
+local State = VH.State
+
+Utils.getChar = function() return Services.LP.Character end
+Utils.getHRP = function() local c = Utils.getChar(); return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c.PrimaryPart) end
+Utils.getHum = function() local c = Utils.getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
+
+Utils.restoreCharacterCollisions = function(char)
+    char = char or Utils.getChar()
+    if not char then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") then
+            if part.Name == "HumanoidRootPart" then
+                part.CanCollide = false
+            elseif not part:IsA("Accessory") and not part:FindFirstAncestorOfClass("Accessory") and not part:FindFirstAncestorOfClass("Tool") then
+                if part.Name == "Torso" or part.Name == "UpperTorso" or part.Name == "LowerTorso" or part.Name == "Head" then
+                    part.CanCollide = true
+                end
+            end
+        end
+    end
+end
+
+Utils.registerCleanup = function(key, fn)
+    VH.CleanupCallbacks = VH.CleanupCallbacks or {}
+    VH.CleanupCallbacks[key] = fn
+end
+
+-- Shared by the two local, one-shot cleanup actions. Never touch an avatar or its gear.
+do
+    local running = {}
+    local function protected(node, world)
+        local player = Services.LP
+        local character = player and player.Character
+        while node and node ~= world do
+            if node == character or node:IsA("Tool") or node:IsA("Accessory") then return true end
+            if node:IsA("Model") and node:FindFirstChildOfClass("Humanoid") then return true end
+            node = node.Parent
+        end
+        return node ~= world
+    end
+
+    function Utils.runLocalCleanup(label, accepts)
+        local world = Services.Workspace
+        if not world or not State.uiRunning or running[label] then return end
+        running[label] = true
+        local count, failed = 0, 0
+        local ok = pcall(function()
+            local deadline = os.clock() + 0.002
+            for i, obj in ipairs(world:GetDescendants()) do
+                if not State.uiRunning then return end
+                if obj.Parent and accepts(obj) and not protected(obj, world) then
+                    local removed = pcall(function() obj:Destroy() end)
+                    if removed and not obj.Parent then count += 1 else failed += 1 end
+                end
+                if i % 64 == 0 and os.clock() >= deadline then
+                    task.wait()
+                    deadline = os.clock() + 0.002
+                end
+            end
+        end)
+        running[label] = nil
+        if not State.uiRunning then return end
+        local result = string.format("%s  /  %d removed locally", label, count)
+        if not ok then result ..= "  /  scan interrupted" end
+        if failed > 0 then result ..= string.format("  /  %d failed", failed) end
+        Utils.notify(result, (not ok or failed > 0) and Color3.fromRGB(235, 169, 75)
+            or (count > 0 and Color3.fromRGB(50, 195, 75) or Color3.fromRGB(175, 182, 202)))
+    end
+end
+
+Utils.getClosestPlayer = function(maxDist)
+    local myHRP = Utils.getHRP()
+    if not myHRP then return nil end
+    local best, bestDist = nil, maxDist or math.huge
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p ~= Services.LP and p.Character then
+            local hrp = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("Torso") or p.Character.PrimaryPart
+            local hum = p.Character:FindFirstChildOfClass("Humanoid")
+            if hrp and hum and hum.Health > 0 then
+                local d = (hrp.Position - myHRP.Position).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    best = p
+                end
+            end
+        end
+    end
+    return best
+end
+
+Utils.findPlayer = function(query, allowClosestFallback)
+    if type(query) ~= "string" then
+        return allowClosestFallback and Utils.getClosestPlayer() or nil
+    end
+    local q = query:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+    if q == "" then
+        return allowClosestFallback and Utils.getClosestPlayer() or nil
+    end
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p ~= Services.LP then
+            if p.Name:lower() == q or p.DisplayName:lower() == q then
+                return p
+            end
+        end
+    end
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p ~= Services.LP then
+            if p.Name:lower():sub(1, #q) == q or p.DisplayName:lower():sub(1, #q) == q then
+                return p
+            end
+        end
+    end
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p ~= Services.LP then
+            if p.Name:lower():find(q, 1, true) or p.DisplayName:lower():find(q, 1, true) then
+                return p
+            end
+        end
+    end
+    return allowClosestFallback and Utils.getClosestPlayer() or nil
+end
+
+local repHolder = nil
+local function getRepHolder()
+    if repHolder and repHolder.Parent then return repHolder end
+    local p = Instance.new("Part")
+    p.Name = "NexOs_RepHolder"
+    p.Size = Vector3.new(0.2, 0.2, 0.2)
+    p.Transparency = 1
+    p.Anchored = true
+    p.CanCollide = false
+    p.CanQuery = false
+    p.CanTouch = false
+    p.CFrame = CFrame.new(0, -1e6, 0)
+    p.Parent = Services.Workspace
+    repHolder = p
+    return p
+end
+
+Utils.setRepRoot = function(root, target)
+    if not root or type(sethiddenproperty) ~= "function" then return false end
+    if target ~= nil then
+        local okHandle, handle = pcall(function()
+            local box = getRepHolder()
+            box:SetAttribute("r", target)
+            return box:GetAttribute("r")
+        end)
+        if okHandle and handle ~= nil then
+            local okRef = pcall(sethiddenproperty, root, "PhysicsRepRootRef", handle)
+            if okRef then return true end
+        end
+    else
+        pcall(sethiddenproperty, root, "PhysicsRepRootRef", nil)
+    end
+    local okPart = pcall(sethiddenproperty, root, "PhysicsRepRootPart", target)
+    return okPart
+end
+
+local activeWeldRide = nil
+Utils.stopWeldRide = function(key)
+    if not activeWeldRide then return end
+    if key and activeWeldRide.key ~= key then return end
+    local ride = activeWeldRide
+    activeWeldRide = nil
+    if ride.jumpConn then pcall(function() ride.jumpConn:Disconnect() end) end
+    if ride.physConn then pcall(function() ride.physConn:Disconnect() end) end
+    if ride.followConn then pcall(function() ride.followConn:Disconnect() end) end
+    if ride.root.Parent then pcall(Utils.setRepRoot, ride.root, nil) end
+    if ride.hum.Parent and ride.hum.Sit then ride.hum.Sit = ride.wasSeated end
+    if ride.onStop then pcall(ride.onStop) end
+end
+
+Utils.startWeldRide = function(opts)
+    Utils.stopWeldRide()
+    local target = opts and opts.target
+    if not target or target == Services.LP or not target.Character then return false end
+    local hum = Utils.getHum()
+    local root = Utils.getHRP()
+    if not hum or not root then return false end
+
+    local ride = { key = opts.key, onStop = opts.onStop, root = root, hum = hum, wasSeated = hum.Sit }
+    hum.Sit = true
+    local function stopIfCurrent()
+        if activeWeldRide == ride then Utils.stopWeldRide(ride.key) end
+    end
+    activeWeldRide = ride
+
+    ride.physConn = Services.RunService.Heartbeat:Connect(function()
+        if activeWeldRide ~= ride or not State.uiRunning then return end
+        local myR = Utils.getHRP()
+        local tChar = target.Parent == Services.Players and target.Character
+        if myR == root and tChar then
+            local repTarget = opts.getRepTarget and opts.getRepTarget(tChar) or (tChar:FindFirstChild("HumanoidRootPart") or tChar.PrimaryPart)
+            if repTarget then
+                Utils.setRepRoot(myR, repTarget)
+            end
+        end
+    end)
+
+    ride.followConn = Services.RunService.PreSimulation:Connect(function()
+        if activeWeldRide ~= ride or not State.uiRunning then return end
+        local curHum = Utils.getHum()
+        local curRoot = Utils.getHRP()
+        local tChar = target.Parent == Services.Players and target.Character
+        if curHum ~= hum or not curHum.Sit or curRoot ~= root or not tChar then
+            task.defer(stopIfCurrent)
+            return
+        end
+        local goalCF = opts.getGoalCFrame and opts.getGoalCFrame(tChar)
+        if not goalCF then
+            task.defer(stopIfCurrent)
+            return
+        end
+        curRoot.CFrame = goalCF
+        curRoot.AssemblyLinearVelocity = Vector3.zero
+        curRoot.AssemblyAngularVelocity = Vector3.zero
+    end)
+
+    ride.jumpConn = Services.UserInputService.JumpRequest:Connect(function()
+        if activeWeldRide == ride then
+            Utils.stopWeldRide(ride.key)
+        end
+    end)
+
+    return true
+end
+
+Utils.notify = function(msg, color, iconOrUserId)
+    if VH.UI and VH.UI.showToast then
+        VH.UI.showToast(msg, color, iconOrUserId)
+    else
+        print("[NexOs] Notification:", tostring(msg))
+    end
+end
+
+function Utils.nametagColor(colorStyle)
+    local baseColor = State.currentThemeColor or Color3.fromRGB(141, 47, 196)
+    if colorStyle == "Gold Luxury" or colorStyle == "Gold" then
+        baseColor = Color3.fromRGB(255, 215, 0)
+    elseif colorStyle == "Neon Crimson" or colorStyle == "Crimson" then
+        baseColor = Color3.fromRGB(255, 60, 70)
+    elseif colorStyle == "Cyan Neon" or colorStyle == "Cyan" then
+        baseColor = Color3.fromRGB(0, 230, 255)
+    elseif colorStyle == "Emerald Neon" or colorStyle == "Emerald" then
+        baseColor = Color3.fromRGB(50, 255, 120)
+    elseif colorStyle == "Pure White" or colorStyle == "White" then
+        baseColor = Color3.fromRGB(255, 255, 255)
+    end
+    if colorStyle == "Rainbow / Chroma" then return Color3.fromHSV((tick() * 0.4) % 1, 0.85, 1) end
+    return baseColor
+end
+
+local function stopNametagColor()
+    if State.nametagRainbowConn then State.nametagRainbowConn:Disconnect() end
+    State.nametagRainbowConn, State.nametagHead = nil, nil
+end
+Utils.registerCleanup("NametagColor", stopNametagColor)
+Utils.updateLocalNametag = function()
+    local char = Services.LP.Character; if not char then return end
+    local head = char:FindFirstChild("Head"); if not head then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    local bill = head:FindFirstChild("VoidCustomNametag")
+    local S = State.S
+
+    if S.HideDefaultNametag then
+        if hum then pcall(function() hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end) end
+    else
+        if hum and not S.HideNametags then pcall(function() hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer end) end
+    end
+
+    if S.CustomNametag then
+        local offsetStuds = (S.NametagOffsetY or 25) / 10
+        local textSize = S.NametagTextSize or 22
+        local nameText = (S.CustomNametagText and S.CustomNametagText ~= "") and S.CustomNametagText or "WeAreSkidding"
+        local subText = S.CustomNametagSubText or ""
+        local showBadge = S.NametagShowBadge ~= false
+        local showHealth = S.NametagShowHealth
+        local colorStyle = S.NametagColorStyle or "NexOs Theme"
+
+        local baseColor = Utils.nametagColor(colorStyle)
+
+        if not bill then
+            bill = Instance.new("BillboardGui")
+            bill.Name = "VoidCustomNametag"
+            bill.Size = UDim2.new(0, 260, 0, 70)
+            bill.StudsOffset = Vector3.new(0, offsetStuds, 0)
+            bill.AlwaysOnTop = true
+            bill.ClipsDescendants = false
+            bill.Parent = head
+
+            local container = Instance.new("Frame")
+            container.Name = "Container"
+            container.Size = UDim2.new(1, 0, 1, 0)
+            container.BackgroundTransparency = 1
+            container.BorderSizePixel = 0
+            container.Parent = bill
+
+            local listLayout = Instance.new("UIListLayout")
+            listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+            listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+            listLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+            listLayout.Padding = UDim.new(0, 2)
+            listLayout.Parent = container
+
+            local topRow = Instance.new("Frame")
+            topRow.Name = "TopRow"
+            topRow.LayoutOrder = 1
+            topRow.Size = UDim2.new(1, 0, 0, textSize + 4)
+            topRow.BackgroundTransparency = 1
+            topRow.BorderSizePixel = 0
+            topRow.Parent = container
+
+            local rowLayout = Instance.new("UIListLayout")
+            rowLayout.FillDirection = Enum.FillDirection.Horizontal
+            rowLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+            rowLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+            rowLayout.Padding = UDim.new(0, 4)
+            rowLayout.Parent = topRow
+
+            local badge = Instance.new("ImageLabel")
+            badge.Name = "VerifiedBadge"
+            badge.Size = UDim2.new(0, textSize - 4, 0, textSize - 4)
+            badge.BackgroundTransparency = 1
+            badge.Image = "rbxassetid://10888373651"
+            badge.Visible = showBadge == true
+            badge.Parent = topRow
+
+            local lbl = Instance.new("TextLabel")
+            lbl.Name = "NameLabel"
+            lbl.BackgroundTransparency = 1
+            lbl.Font = Enum.Font.GothamBold
+            lbl.TextColor3 = baseColor
+            lbl.TextSize = textSize
+            lbl.TextStrokeTransparency = 0.4
+            lbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+            lbl.Text = nameText
+            lbl.AutomaticSize = Enum.AutomaticSize.X
+            lbl.Size = UDim2.new(0, 0, 1, 0)
+            lbl.Parent = topRow
+
+            local subLbl = Instance.new("TextLabel")
+            subLbl.Name = "SubLabel"
+            subLbl.LayoutOrder = 2
+            subLbl.BackgroundTransparency = 1
+            subLbl.Font = Enum.Font.GothamMedium
+            subLbl.TextColor3 = Color3.fromRGB(220, 220, 230)
+            subLbl.TextSize = math.max(10, textSize - 10)
+            subLbl.TextStrokeTransparency = 0.5
+            subLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+            subLbl.Text = subText
+            subLbl.Size = UDim2.new(1, 0, 0, 14)
+            subLbl.Visible = (subText ~= "")
+            subLbl.Parent = container
+
+            local hpLbl = Instance.new("TextLabel")
+            hpLbl.Name = "HpLabel"
+            hpLbl.LayoutOrder = 3
+            hpLbl.BackgroundTransparency = 1
+            hpLbl.Font = Enum.Font.GothamBold
+            hpLbl.TextColor3 = Color3.fromRGB(76, 217, 100)
+            hpLbl.TextSize = 10
+            hpLbl.TextStrokeTransparency = 0.5
+            hpLbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+            hpLbl.Size = UDim2.new(1, 0, 0, 12)
+            hpLbl.Visible = showHealth == true
+            hpLbl.Text = hum and string.format("%.0f / %.0f HP", hum.Health, hum.MaxHealth) or ""
+            hpLbl.Parent = container
+
+            bill.AncestryChanged:Connect(function(_, parent)
+                if not parent and S.CustomNametag and char and char.Parent then
+                    task.wait(0.1)
+                    if S.CustomNametag and head and head.Parent then bill.Parent = head end
+                end
+            end)
+        else
+            bill.StudsOffset = Vector3.new(0, offsetStuds, 0)
+            local container = bill:FindFirstChild("Container")
+            if container then
+                local topRow = container:FindFirstChild("TopRow")
+                if topRow then
+                    local badge = topRow:FindFirstChild("VerifiedBadge")
+                    if badge then
+                        badge.Visible = showBadge
+                        badge.Size = UDim2.fromOffset(textSize - 4, textSize - 4)
+                    end
+                    local lbl = topRow:FindFirstChild("NameLabel")
+                    if lbl then
+                        lbl.Text = nameText
+                        lbl.TextSize = textSize
+                        lbl.TextColor3 = baseColor
+                    end
+                end
+                local subLbl = container:FindFirstChild("SubLabel")
+                if subLbl then
+                    subLbl.Text = subText
+                    subLbl.Visible = (subText ~= "")
+                    subLbl.TextSize = math.max(10, textSize - 10)
+                end
+                local hpLbl = container:FindFirstChild("HpLabel")
+                if hpLbl then
+                    hpLbl.Visible = (showHealth == true)
+                    if showHealth and hum then
+                        hpLbl.Text = string.format("%.0f / %.0f HP", hum.Health, hum.MaxHealth)
+                    end
+                end
+            end
+        end
+
+        if colorStyle == "Rainbow / Chroma" or colorStyle == "Rainbow" or colorStyle == "Chroma" then
+            if State.nametagHead ~= head then stopNametagColor() end
+            if not State.nametagRainbowConn then
+                State.nametagHead = head
+                State.nametagRainbowConn = Services.RunService.RenderStepped:Connect(function()
+                    if not State.uiRunning or not head.Parent or not S.CustomNametag or (S.NametagColorStyle ~= "Rainbow / Chroma" and S.NametagColorStyle ~= "Rainbow" and S.NametagColorStyle ~= "Chroma") then
+                        if State.nametagRainbowConn then
+                            State.nametagRainbowConn:Disconnect()
+                            State.nametagRainbowConn = nil
+                        end
+                        return
+                    end
+                    local col = Color3.fromHSV((tick() * 0.4) % 1, 0.85, 1)
+                    local curBill = head and head:FindFirstChild("VoidCustomNametag")
+                    local c = curBill and curBill:FindFirstChild("Container")
+                    local tr = c and c:FindFirstChild("TopRow")
+                    local l = tr and tr:FindFirstChild("NameLabel")
+                    if l then l.TextColor3 = col end
+                end)
+            end
+        else
+            if State.nametagRainbowConn then
+                State.nametagRainbowConn:Disconnect()
+                State.nametagRainbowConn = nil
+            end
+        end
+    else
+        if State.nametagRainbowConn then
+            State.nametagRainbowConn:Disconnect()
+            State.nametagRainbowConn = nil
+        end
+        if bill then bill:Destroy() end
+        if hum and not S.HideNametags and not S.HideDefaultNametag then
+            pcall(function() hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer end)
+        end
+    end
+end
+
+local function replaceCaseInsensitiveFast(str, lowerStr, lowerTarget, replacement)
+    if not lowerTarget or lowerTarget == "" then return str, lowerStr end
+    local firstS, firstE = lowerStr:find(lowerTarget, 1, true)
+    if not firstS then return str, lowerStr end
+
+    local parts = {}
+    local lowerRep = string.lower(replacement)
+    local lowerParts = {}
+    local lastEnd = 1
+    local s, e = firstS, firstE
+    while s do
+        if s > lastEnd then
+            table.insert(parts, str:sub(lastEnd, s - 1))
+            table.insert(lowerParts, lowerStr:sub(lastEnd, s - 1))
+        end
+        table.insert(parts, replacement)
+        table.insert(lowerParts, lowerRep)
+        lastEnd = e + 1
+        s, e = lowerStr:find(lowerTarget, lastEnd, true)
+    end
+    if lastEnd <= #str then
+        table.insert(parts, str:sub(lastEnd))
+        table.insert(lowerParts, lowerStr:sub(lastEnd))
+    end
+    return table.concat(parts), table.concat(lowerParts)
+end
+
+local spoofCache = {
+    username = nil,
+    displayName = nil,
+    targets = {}
+}
+
+local function getCachedSpoofTargets()
+    local lp = Services.LP or Services.Players.LocalPlayer
+    local username = (lp and lp.Name) or ""
+    local displayName = (lp and lp.DisplayName) or ""
+    if spoofCache.username ~= username or spoofCache.displayName ~= displayName then
+        spoofCache.username = username
+        spoofCache.displayName = displayName
+        local targets = {}
+        if displayName ~= "" then
+            table.insert(targets, { raw = displayName, lower = string.lower(displayName) })
+        end
+        if username ~= "" and string.lower(username) ~= string.lower(displayName) then
+            table.insert(targets, { raw = username, lower = string.lower(username) })
+        end
+        table.sort(targets, function(a, b) return #a.raw > #b.raw end)
+        spoofCache.targets = targets
+    end
+    return spoofCache.targets
+end
+
+local function readObjTextSafe(o) return o.Text end
+local function writeObjTextSafe(o, v) o.Text = v end
+
+Utils.processUISpoofText = function(obj)
+    if not obj then return end
+    local S = State.S
+    local data = S.UISpoofObjects and S.UISpoofObjects[obj]
+    local okTxt, txt = pcall(readObjTextSafe, obj)
+    if not okTxt or type(txt) ~= "string" or txt == "" then return end
+
+    if data and data.OriginalText == nil then
+        data.OriginalText = txt
+    end
+    local sourceText = (data and data.OriginalText) or txt
+    if sourceText == "" then return end
+
+    local targets = getCachedSpoofTargets()
+    if #targets == 0 then return end
+
+    local lowerSource = string.lower(sourceText)
+    local hasMatch = false
+    for i = 1, #targets do
+        if lowerSource:find(targets[i].lower, 1, true) then
+            hasMatch = true
+            break
+        end
+    end
+
+    local result = sourceText
+    if hasMatch then
+        local newName = (S.CustomUIText and S.CustomUIText ~= "") and S.CustomUIText or S.SessionSpoofName or State.SessionSpoofName or "Guest_1337"
+        local curLower = lowerSource
+        for i = 1, #targets do
+            result, curLower = replaceCaseInsensitiveFast(result, curLower, targets[i].lower, newName)
+        end
+    end
+
+    if result ~= txt then
+        if data then
+            data.Updating = true
+            data.LastSpoofedText = result
+        end
+        pcall(writeObjTextSafe, obj, result)
+        if data then data.Updating = false end
+    end
+end
+
+do
+    local previous
+    function Utils.revertTallAnimations()
+        local S = State.S
+        if S.TallRunningConn then S.TallRunningConn:Disconnect(); S.TallRunningConn = nil end
+        for _, key in ipairs({"TallWalkTrack", "TallIdleTrack"}) do
+            local track = S[key]
+            S[key] = nil
+            if track then pcall(function() track:Stop(0.1); track:Destroy() end) end
+        end
+        local saved = previous
+        previous = nil
+        if not saved or not saved.hum.Parent then return end
+        local hum = saved.hum
+        if hum.WalkSpeed == 34 then hum.WalkSpeed = S.ForceWalkSpeed and S.WalkSpeed or saved.speed end
+        if hum.JumpPower == 75 then hum.JumpPower = S.ForceJumpPower and S.JumpPower or saved.jump end
+        if math.abs(hum.JumpHeight - 7.2) < 0.001 then hum.JumpHeight = saved.height end
+        if hum.UseJumpPower then hum.UseJumpPower = S.ForceJumpPower or saved.power end
+    end
+    Utils.registerCleanup("TallAnimations", Utils.revertTallAnimations)
+
+    function Utils.applyTallAnimations(char)
+        local S = State.S
+        if not State.uiRunning or not S.TallAnim or char ~= Services.LP.Character then return end
+        Utils.revertTallAnimations()
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local function cancel(message)
+            Utils.revertTallAnimations()
+            local item = VH.UI.moduleButtons["Tall Animations R15"]
+            S.TallAnim = false
+            if item then item.SetActive(false) end
+            Utils.notify(message, Color3.fromRGB(241, 196, 15))
+        end
+        if not hum or hum.RigType ~= Enum.HumanoidRigType.R15 then
+            return cancel("Tall Animations requires an R15 character")
+        end
+        local function loadTrack(id)
+            local anim = Instance.new("Animation")
+            anim.AnimationId = "rbxassetid://" .. id
+            local ok, track = pcall(hum.LoadAnimation, hum, anim)
+            anim:Destroy()
+            assert(ok and track)
+            track.Looped = true
+            return track
+        end
+        local ok = pcall(function()
+            S.TallWalkTrack = loadTrack("128769966446762")
+            S.TallIdleTrack = loadTrack("87574253549013")
+            previous = {hum=hum, speed=hum.WalkSpeed, jump=hum.JumpPower, height=hum.JumpHeight, power=hum.UseJumpPower}
+            hum.WalkSpeed, hum.UseJumpPower, hum.JumpPower, hum.JumpHeight = 34, true, 75, 7.2
+            local function update(speed)
+                if not previous or previous.hum ~= hum then return end
+                local play = speed > 0 and S.TallWalkTrack or S.TallIdleTrack
+                local stop = speed > 0 and S.TallIdleTrack or S.TallWalkTrack
+                if stop.IsPlaying then stop:Stop(0.12) end
+                if not play.IsPlaying then play:Play(0.12) end
+            end
+            S.TallRunningConn = hum.Running:Connect(update)
+            update(hum.MoveDirection.Magnitude)
+        end)
+        if not ok then cancel("Could not load Tall Animations") end
+    end
+end
+
+function Utils.stopCustomIdle()
+    local track = State.S.CustomIdleTrack
+    State.S.CustomIdleTrack = nil
+    if track then
+        pcall(function() track:Stop(0.12); track:Destroy() end)
+    end
+end
+Utils.registerCleanup("IdleAnimation", Utils.stopCustomIdle)
+
+Utils.applyCustomIdle = function(char)
+    Utils.stopCustomIdle()
+    local S = State.S
+    if not char then return end; local hum = char:FindFirstChildOfClass("Humanoid"); if not hum then return end
+
+    if S.CustomIdleAnim then
+        local animId = tostring(S.CustomIdleID or "")
+        if animId:match("^%d+$") then animId = "rbxassetid://" .. animId end
+        if animId == "" then animId = State.animPresets[math.random(1, #State.animPresets)]; S.CustomIdleID = animId end
+        local anim = Instance.new("Animation"); anim.AnimationId = animId
+        local animator = hum:FindFirstChildOfClass("Animator") or hum
+        local success, track = pcall(function() return animator:LoadAnimation(anim) end)
+        if success and track then
+            S.CustomIdleTrack = track; S.CustomIdleTrack.Looped = true
+            S.CustomIdleTrack.Priority = Enum.AnimationPriority.Action; S.CustomIdleTrack:Play()
+        else
+            Utils.notify("Failed to load animation. Fallback applied.", Color3.fromRGB(218, 38, 38))
+            S.CustomIdleID = "rbxassetid://507766666"
+            local fallbackAnim = Instance.new("Animation"); fallbackAnim.AnimationId = S.CustomIdleID
+            local fbSuccess, fbTrack = pcall(function() return animator:LoadAnimation(fallbackAnim) end)
+            if fbSuccess and fbTrack then S.CustomIdleTrack = fbTrack; S.CustomIdleTrack.Looped = true; S.CustomIdleTrack.Priority = Enum.AnimationPriority.Action; S.CustomIdleTrack:Play() end
+        end
+    end
+end
+
+Utils.applyGodMode = function(character)
+    local S = State.S
+    if not character then return end; local humanoid = character:WaitForChild("Humanoid", 3)
+    if humanoid then
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+        if S.GodModeConn then S.GodModeConn:Disconnect() end
+        S.GodModeConn = Services.RunService.Heartbeat:Connect(function()
+            if humanoid and humanoid.Parent and humanoid.Health > 0 then humanoid.MaxHealth = math.huge; humanoid.Health = math.huge end
+        end)
+    end
+end
+
+Utils.disableGodMode = function()
+    local S = State.S
+    if S.GodModeConn then S.GodModeConn:Disconnect(); S.GodModeConn = nil end
+    local char = Services.LP.Character; local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    if humanoid then humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, true); humanoid.MaxHealth = 100; humanoid.Health = 100 end
+end
+
+Utils.toggleFloat = function(v)
+    local S = State.S
+    S.Float = v; local char = Services.LP.Character; local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if v and hrp then
+        if not S.FloatBody then
+            S.FloatBody = Instance.new("BodyVelocity"); S.FloatBody.Name = "VoidFloatBody"
+            S.FloatBody.Velocity = Vector3.new(0, 0, 0); S.FloatBody.MaxForce = Vector3.new(0, math.huge, 0); S.FloatBody.Parent = hrp
+        end
+    else
+        if S.FloatBody then S.FloatBody:Destroy(); S.FloatBody = nil end
+    end
+end
+
+Utils.toggleWaterWalk = function(v)
+    local S = State.S
+    S.WaterWalk = v
+    if not v and S.WaterPlat then pcall(function() S.WaterPlat:Destroy() end); S.WaterPlat = nil end
+end
+
+-- Share a cancellable scan between scene overlays. No full descendant snapshot.
+function Utils.visitScene(root, active, visit, done)
+    task.defer(function()
+        local stack = {root}
+        local count, start = 0, os.clock()
+        while #stack > 0 and active() do
+            local node = table.remove(stack)
+            if node == root or node:IsDescendantOf(root) then
+                if visit(node) ~= false then
+                    for _, child in ipairs(node:GetChildren()) do
+                        stack[#stack + 1] = child
+                    end
+                end
+            end
+            count += 1
+            if count >= 300 or os.clock() - start >= 0.002 then
+                task.wait()
+                count, start = 0, os.clock()
+            end
+        end
+        if active() and done then done() end
+    end)
+end
+
+-- Map fade uses only a local modifier. Keep authored and camera transparency intact.
+do
+    local world = Services.Workspace
+    local session
+    local function eligible(part)
+        if not part:IsA("BasePart") or part:IsA("Terrain") or part.Name == "HumanoidRootPart"
+            or part.Transparency >= 0.9 or part.Material == Enum.Material.ForceField then return false end
+        local parent = part.Parent
+        while parent and parent ~= world do
+            if parent:IsA("Camera") or parent:IsA("Tool") or parent:IsA("Accessory")
+                or (parent:IsA("Model") and parent:FindFirstChildOfClass("Humanoid")) then return false end
+            parent = parent.Parent
+        end
+        return parent == world
+    end
+
+    local function release(owner, part)
+        local record = owner.parts[part]
+        if not record then return end
+        owner.parts[part] = nil
+        if part.LocalTransparencyModifier == record.applied then
+            part.LocalTransparencyModifier = record.before
+        end
+    end
+
+    local function apply(owner, part)
+        local record = owner.parts[part]
+        if not eligible(part) then release(owner, part); return end
+        local original = part.LocalTransparencyModifier
+        if record then
+            if original ~= record.applied then return end
+            original = record.before
+        end
+        local opacity = 1 - part.Transparency
+        local modifier = math.max(original, 1 - (1 - owner.target) / opacity)
+        if part.LocalTransparencyModifier ~= modifier then part.LocalTransparencyModifier = modifier end
+        owner.parts[part] = {before = original, applied = part.LocalTransparencyModifier}
+    end
+
+    local function scan(owner)
+        Utils.visitScene(world, function()
+            return session == owner and State.uiRunning
+        end, function(node)
+            if node:IsA("Camera") or node:IsA("Tool") or node:IsA("Accessory") then return false end
+            if node:IsA("BasePart") then apply(owner, node) end
+        end)
+    end
+
+    function Utils.updateMapXrayTransparency(percent)
+        local owner = session
+        if not owner then return end
+        owner.target = math.clamp(percent / 100, 0.01, 1)
+        owner.version += 1
+        local version = owner.version
+        if version == 1 then scan(owner); return end
+        task.defer(function()
+            local count = 0
+            for part in pairs(table.clone(owner.parts)) do
+                if owner ~= session or version ~= owner.version then return end
+                if owner.parts[part] then apply(owner, part) end
+                count += 1
+                if count % 300 == 0 then task.wait() end
+            end
+        end)
+    end
+
+    function Utils.toggleMapXray(enabled)
+        local S = State.S
+        S.MapXray = enabled
+        if session then
+            local old = session
+            session = nil
+            old.added:Disconnect()
+            old.removing:Disconnect()
+            for part in pairs(old.parts) do release(old, part) end
+            State.mapXrayAddedConn = nil
+        end
+        if not enabled then return end
+        local owner = {parts = {}, version = 0}
+        session = owner
+        owner.added = world.DescendantAdded:Connect(function(node)
+            if session ~= owner then return end
+            if node:IsA("BasePart") then
+                apply(owner, node)
+            elseif node:IsA("Humanoid") and node.Parent then
+                for _, part in ipairs(node.Parent:GetDescendants()) do release(owner, part) end
+            end
+        end)
+        State.mapXrayAddedConn = owner.added
+        owner.removing = world.DescendantRemoving:Connect(function(node) release(owner, node) end)
+        Utils.updateMapXrayTransparency(S.MapXrayTransparency or 50)
+    end
+end
+
+-- Only Lighting and the active camera can display post-processing effects.
+do
+    local fog, atmospheres, fogAdded
+    function Utils.toggleNoFog(enabled)
+        State.S.NoFog, State.S.ClearVision = enabled, enabled
+        local light = Services.Lighting
+        if not enabled then
+            if not fog then return end
+            if fogAdded then fogAdded:Disconnect(); fogAdded = nil end
+            light.FogStart, light.FogEnd = fog.start, fog.finish
+            for obj, previous in pairs(atmospheres) do
+                if obj.Parent then
+                    if obj.Density == 0 then obj.Density = previous.density end
+                    if obj.Haze == 0 then obj.Haze = previous.haze end
+                end
+            end
+            fog, atmospheres = nil, nil
+            return
+        end
+        if fog then return end
+        fog = {start = light.FogStart, finish = light.FogEnd}
+        atmospheres = setmetatable({}, {__mode = "k"})
+        local function apply(obj)
+            if not atmospheres or not obj:IsA("Atmosphere") or atmospheres[obj] then return end
+            atmospheres[obj] = {density = obj.Density, haze = obj.Haze}
+            obj.Density, obj.Haze = 0, 0
+        end
+        fogAdded = light.ChildAdded:Connect(apply)
+        for _, obj in ipairs(light:GetChildren()) do apply(obj) end
+        light.FogStart, light.FogEnd = 9e9, 9e9
+    end
+    Utils.toggleClearVision = Utils.toggleNoFog
+
+    local lightWatch, cameraWatch, replacement
+    local function watchContainer(parent)
+        if not parent then return end
+        local saved = setmetatable({}, {__mode = "k"})
+        local function restore(obj)
+            if saved[obj] ~= nil then
+                local lag = State.lagReducerOriginals
+                if lag and State.S.GraphicsReducer and State.S.LagReduceEffects and obj.Parent == Services.Lighting then
+                    if saved[obj] then lag.effects[obj] = true end
+                elseif not obj.Enabled then obj.Enabled = saved[obj] end
+                saved[obj] = nil
+            end
+        end
+        local function apply(obj)
+            if not State.S.NoBlur or obj.Name == "WeAreSkiddingBlur" then return end
+            if not obj:IsA("BlurEffect") and not obj:IsA("DepthOfFieldEffect") then return end
+            local lag = State.lagReducerOriginals
+            if saved[obj] == nil then saved[obj] = obj.Enabled or (lag and lag.effects[obj] == true) or false end
+            obj.Enabled = false
+        end
+        local added = parent.ChildAdded:Connect(apply)
+        local removed = parent.ChildRemoved:Connect(restore)
+        for _, obj in ipairs(parent:GetChildren()) do apply(obj) end
+        return function()
+            added:Disconnect()
+            removed:Disconnect()
+            for obj in pairs(saved) do restore(obj) end
+        end
+    end
+    function Utils.toggleNoBlur(enabled)
+        State.S.NoBlur = enabled
+        if not enabled then
+            if replacement then replacement:Disconnect(); replacement = nil end
+            if cameraWatch then cameraWatch(); cameraWatch = nil end
+            if lightWatch then lightWatch(); lightWatch = nil end
+            return
+        end
+        if replacement then return end
+        local world = Services.Workspace
+        local function bindCamera()
+            if cameraWatch then cameraWatch(); cameraWatch = nil end
+            if State.S.NoBlur then cameraWatch = watchContainer(world.CurrentCamera) end
+        end
+        lightWatch = watchContainer(Services.Lighting)
+        replacement = world:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCamera)
+        bindCamera()
+    end
+end
+
+Utils.isMouseOverHubUI = function()
+    local UI = VH.UI
+    local State = VH.State
+    local Services = VH.Services
+    if not State or not State.uiVisible then
+        return false
+    end
+    if not UI or not UI.GetScreenGui then
+        return false
+    end
+    local gui = UI.GetScreenGui()
+    if not gui then
+        return false
+    end
+    local UserInputService = Services.UserInputService
+    if not UserInputService then
+        return false
+    end
+    local mousePos = UserInputService:GetMouseLocation()
+    local objects = {}
+    pcall(function()
+        objects = UserInputService:GetGuiObjectsAtPosition(mousePos.X, mousePos.Y)
+    end)
+    for _, obj in ipairs(objects) do
+        if obj:IsDescendantOf(gui) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Shared graphics properties. Reducer overrides the shader until it releases its layer.
+do
+    local layers = setmetatable({}, {__mode = "k"})
+    local waterKeys = {WaterWaveSize="WaveSize", WaterWaveSpeed="WaveSpeed", WaterReflectance="Reflectance"}
+    function Utils.renderLayer(obj, key, layer, value)
+        local values = layers[obj]
+        local entry = values and values[key]
+        if value == nil and (not entry or entry[layer] == nil) then return end
+        local cover, field
+        if key == "GlobalShadows" and State.previousGlobalShadows ~= nil then
+            cover, field = State, "previousGlobalShadows"
+        elseif waterKeys[key] and State.previousTerrainWater then
+            cover, field = State.previousTerrainWater, waterKeys[key]
+        end
+        if not entry then
+            values = values or {}
+            layers[obj] = values
+            local original = obj[key]
+            if cover then original = cover[field] end
+            entry = {original = original}
+            values[key] = entry
+        end
+        entry[layer] = value
+        local target = entry.reducer
+        if target == nil then target = entry.shader end
+        if target == nil then
+            target = entry.original
+            values[key] = nil
+            if not next(values) then layers[obj] = nil end
+        end
+        if key == "Enabled" then
+            if State.disabledLightingFX and State.disabledLightingFX[obj] ~= nil then
+                State.disabledLightingFX[obj] = target
+                target = false
+            elseif State.S.NoBlur and (obj:IsA("BlurEffect") or obj:IsA("DepthOfFieldEffect")) then
+                target = false
+            end
+        end
+        if cover then cover[field] = target else obj[key] = target end
+    end
+end
+
+local function getLagReducerStore()
+    if not State.lagReducerOriginals then
+        State.lagReducerOriginals = {
+            instances = {},
+            effects = {},
+            lighting = nil
+        }
+    end
+    return State.lagReducerOriginals
+end
+
+local function isLagReducerParticle(inst)
+    return inst:IsA("ParticleEmitter") or inst:IsA("Fire") or inst:IsA("Smoke")
+        or inst:IsA("Sparkles") or inst:IsA("Trail") or inst:IsA("Beam")
+end
+
+local function isLagReducerLightingFX(inst)
+    return inst.Name ~= "WeAreSkiddingBlur" and inst:IsA("PostEffect")
+end
+
+local function suppressLagEffect(effect, store)
+    if not isLagReducerLightingFX(effect) then return end
+    -- A disabled map effect may already be held by Ultra Shaders.
+    if not effect.Enabled and not State.S.UltraShadersActive then return end
+    store.effects[effect] = true
+    Utils.renderLayer(effect, "Enabled", "reducer", false)
+end
+
+local function releaseLagEffects(store)
+    for effect in pairs(store.effects) do
+        pcall(Utils.renderLayer, effect, "Enabled", "reducer", nil)
+        store.effects[effect] = nil
+    end
+end
+
+local function restoreSingleLagInstance(obj, saved)
+    if not obj or type(saved) ~= "table" then return end
+    pcall(function()
+        if saved.Material ~= nil and obj:IsA("BasePart") then
+            if obj.Material == Enum.Material.SmoothPlastic then obj.Material = saved.Material end
+            saved.Material = nil
+        end
+        if saved.CastShadow ~= nil and obj:IsA("BasePart") then
+            Utils.renderLayer(obj, "CastShadow", "reducer", nil)
+            saved.CastShadow = nil
+        end
+        if saved.Transparency ~= nil and (obj:IsA("Decal") or obj:IsA("Texture")) then
+            if obj.Transparency == 1 then obj.Transparency = saved.Transparency end
+            saved.Transparency = nil
+        end
+        if saved.Enabled ~= nil and isLagReducerParticle(obj) then
+            obj.Enabled = saved.Enabled
+            saved.Enabled = nil
+        end
+    end)
+end
+
+local function optimizeSingleInstance(descendant, S, store)
+    if not descendant or not descendant.Parent then return end
+    pcall(function()
+        local instances = store.instances
+        if descendant:IsA("BasePart") then
+            if descendant.Transparency >= 0.95 or descendant.LocalTransparencyModifier >= 0.95 then
+                return
+            end
+            if descendant.Material == Enum.Material.ForceField then
+                return
+            end
+            if descendant.Name == "HumanoidRootPart" or (descendant.Parent and descendant.Parent:FindFirstChildOfClass("Humanoid")) then
+                return
+            end
+            local entry = instances[descendant]
+            if S.LagReducePotatoMode and descendant.Material ~= Enum.Material.SmoothPlastic then
+                if not entry then entry = {}; instances[descendant] = entry end
+                if entry.Material == nil then entry.Material = descendant.Material end
+                descendant.Material = Enum.Material.SmoothPlastic
+            end
+            if S.LagReduceShadows and descendant.CastShadow then
+                if not entry then entry = {}; instances[descendant] = entry end
+                if entry.CastShadow == nil then entry.CastShadow = true end
+                Utils.renderLayer(descendant, "CastShadow", "reducer", false)
+            end
+        elseif (descendant:IsA("Decal") or descendant:IsA("Texture")) and S.LagReduceDecals then
+            if descendant.Transparency >= 0.95 then
+                return
+            end
+            if descendant.Parent and descendant.Parent:IsA("BasePart") and descendant.Parent.Transparency >= 0.95 then
+                return
+            end
+            local entry = instances[descendant]
+            if not entry then entry = {}; instances[descendant] = entry end
+            if entry.Transparency == nil then entry.Transparency = descendant.Transparency end
+            descendant.Transparency = 1
+        end
+    end)
+end
+
+-- Both controls share ownership, so one cannot undo the other.
+do
+    local suppressed = setmetatable({}, {__mode = "k"})
+    local connection, generation = nil, 0
+    local disposed = false
+    local function silence(obj)
+        if isLagReducerParticle(obj) and obj.Enabled then
+            suppressed[obj] = true
+            obj.Enabled = false
+        end
+    end
+    local function sync(enabled)
+        if enabled == (connection ~= nil) then return end
+        generation = generation + 1
+        local current = generation
+        if not enabled then
+            connection:Disconnect()
+            connection = nil
+            for obj in pairs(suppressed) do
+                pcall(function() obj.Enabled = true end)
+                suppressed[obj] = nil
+            end
+            return
+        end
+        connection = Services.Workspace.DescendantAdded:Connect(function(obj)
+            if generation == current then silence(obj) end
+        end)
+        Utils.visitScene(Services.Workspace, function()
+            return current == generation and not disposed
+        end, function(obj)
+            if obj ~= Services.Workspace and obj.Parent then silence(obj) end
+        end)
+    end
+    function Utils.syncParticles()
+        if disposed then return end
+        local settings = State.S
+        sync(settings.NoParticles == true or (settings.GraphicsReducer == true and settings.LagReduceParticles == true))
+    end
+    Utils.registerCleanup("Particles", function()
+        disposed = true
+        sync(false)
+    end)
+end
+
+function Utils.syncLagCap(enabled)
+    local store = State.lagReducerOriginals
+    if not store or not setfpscap then return end
+    if enabled and store.cap == nil then
+        if State.previousFPSCap ~= nil then
+            store.cap = State.previousFPSCap
+        elseif getfpscap then
+            local ok, original = pcall(getfpscap)
+            if ok and type(original) == "number" then store.cap = original end
+        end
+    end
+    if store.cap == nil then return end
+    local target = enabled and State.S.FPSCap or store.cap
+    if State.previousFPSCap ~= nil then
+        State.previousFPSCap = target
+    else
+        pcall(setfpscap, target)
+    end
+    if not enabled then store.cap = nil end
+end
+
+function Utils.syncLagWater(enabled)
+    local store = State.lagReducerOriginals
+    local terrain = store and store.lighting and store.lighting.Terrain
+    if not terrain then return end
+    local value = enabled and State.S.LagReduceWater ~= false and 0 or nil
+    for _, key in ipairs({"WaterWaveSize", "WaterWaveSpeed", "WaterReflectance"}) do
+        Utils.renderLayer(terrain, key, "reducer", value)
+    end
+end
+
+Utils.toggleGraphicsReducer = function(v)
+    local S = State.S
+    S.GraphicsReducer = v
+    if State.uiRunning then Utils.syncParticles() end
+    State.lagReducerToken = (State.lagReducerToken or 0) + 1
+    local myToken = State.lagReducerToken
+
+    if State.lagReducerAddedConn then
+        pcall(function() State.lagReducerAddedConn:Disconnect() end)
+        State.lagReducerAddedConn = nil
+    end
+    if State.lagReducerLightingConn then
+        pcall(function() State.lagReducerLightingConn:Disconnect() end)
+        State.lagReducerLightingConn = nil
+    end
+
+    local store = getLagReducerStore()
+    Utils.syncLagCap(v)
+
+    if v then
+        pcall(function()
+            -- No 3D Rendering already owns these settings until its cover closes.
+            if State.previousGlobalShadows ~= nil then return end
+            if not store.lighting then
+                local terrain = Services.Workspace:FindFirstChildOfClass("Terrain") or Services.Workspace.Terrain
+                local savedQuality = State.previousQualityLevel
+                if savedQuality == nil then pcall(function() savedQuality = settings().Rendering.QualityLevel end) end
+                store.lighting = {
+                    QualityLevel = savedQuality,
+                    Terrain = terrain
+                }
+            end
+
+            if S.LagReduceShadows then
+                Utils.renderLayer(Services.Lighting, "GlobalShadows", "reducer", false)
+            else
+                Utils.renderLayer(Services.Lighting, "GlobalShadows", "reducer", nil)
+            end
+
+            if S.LagReduceEffects then
+                for _, effect in ipairs(Services.Lighting:GetChildren()) do
+                    suppressLagEffect(effect, store)
+                end
+            else
+                releaseLagEffects(store)
+            end
+
+            Utils.syncLagWater(true)
+            if store.lighting.QualityLevel ~= nil then
+                if State.previousQualityLevel ~= nil then
+                    State.previousQualityLevel = Enum.QualityLevel.Level01
+                else
+                    pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+                end
+            end
+        end)
+
+        -- Restore any specific property categories that were unchecked while Lag Reducer stays active.
+        for obj, saved in pairs(store.instances) do
+            if not obj or not obj.Parent then
+                store.instances[obj] = nil
+            else
+                pcall(function()
+                    if not S.LagReducePotatoMode and saved.Material ~= nil and obj:IsA("BasePart") then
+                        if obj.Material == Enum.Material.SmoothPlastic then obj.Material = saved.Material end
+                        saved.Material = nil
+                    end
+                    if not S.LagReduceShadows and saved.CastShadow ~= nil and obj:IsA("BasePart") then
+                        Utils.renderLayer(obj, "CastShadow", "reducer", nil)
+                        saved.CastShadow = nil
+                    end
+                    if not S.LagReduceDecals and saved.Transparency ~= nil and (obj:IsA("Decal") or obj:IsA("Texture")) then
+                        if obj.Transparency == 1 then obj.Transparency = saved.Transparency end
+                        saved.Transparency = nil
+                    end
+                    if not S.LagReduceParticles and saved.Enabled ~= nil and isLagReducerParticle(obj) then
+                        obj.Enabled = saved.Enabled
+                        saved.Enabled = nil
+                    end
+                end)
+                if next(saved) == nil then
+                    store.instances[obj] = nil
+                end
+            end
+        end
+
+        if S.LagReducePotatoMode or S.LagReduceShadows or S.LagReduceDecals then
+            Utils.visitScene(Services.Workspace, function()
+                return S.GraphicsReducer and State.lagReducerToken == myToken and State.uiRunning
+            end, function(obj)
+                if obj ~= Services.Workspace then optimizeSingleInstance(obj, S, store) end
+            end)
+        end
+
+        State.lagReducerAddedConn = Services.Workspace.DescendantAdded:Connect(function(desc)
+            if S.GraphicsReducer and State.lagReducerToken == myToken then
+                optimizeSingleInstance(desc, S, store)
+            end
+        end)
+        if Services.Lighting then
+            State.lagReducerLightingConn = Services.Lighting.ChildAdded:Connect(function(child)
+                if S.GraphicsReducer and S.LagReduceEffects and State.lagReducerToken == myToken then
+                    pcall(suppressLagEffect, child, store)
+                end
+            end)
+        end
+    else
+        local original = store.lighting
+        Utils.syncLagWater(false)
+        store.lighting = nil
+        if original then
+            Utils.renderLayer(Services.Lighting, "GlobalShadows", "reducer", nil)
+            if original.QualityLevel ~= nil then
+                if State.previousQualityLevel ~= nil then
+                    State.previousQualityLevel = original.QualityLevel
+                else
+                    pcall(function() settings().Rendering.QualityLevel = original.QualityLevel end)
+                end
+            end
+        end
+        releaseLagEffects(store)
+
+        local function restoreInstances()
+            local processed = 0
+            local toRestore = {}
+            for obj, _ in pairs(store.instances) do
+                table.insert(toRestore, obj)
+            end
+            for _, obj in ipairs(toRestore) do
+                if S.GraphicsReducer or State.lagReducerToken ~= myToken then
+                    return
+                end
+                local saved = store.instances[obj]
+                if saved then
+                    restoreSingleLagInstance(obj, saved)
+                    store.instances[obj] = nil
+                end
+                processed = processed + 1
+                if State.uiRunning and processed % 400 == 0 then
+                    task.wait()
+                end
+            end
+            if not S.GraphicsReducer and State.lagReducerToken == myToken and next(store.instances) == nil and next(store.effects) == nil and store.lighting == nil then
+                State.lagReducerOriginals = nil
+            end
+        end
+
+        if State.uiRunning then
+            task.spawn(restoreInstances)
+        else
+            restoreInstances()
+        end
+    end
+end
+
+Utils.registerCleanup("LagReducer", function()
+    if State.S.GraphicsReducer or State.lagReducerOriginals then
+        Utils.toggleGraphicsReducer(false)
+    end
+end)
+
+local function lookupPathInEnv(root, path)
+    if type(root) ~= "table" then return nil end
+    if type(root[path]) == "function" then
+        return root[path]
+    end
+    local cur = root
+    for seg in string.gmatch(path, "[^%.]+") do
+        if type(cur) ~= "table" then return nil end
+        cur = cur[seg]
+        if cur == nil then return nil end
+    end
+    return (type(cur) == "function") and cur or nil
+end
+
+local function resolveExecutorFunc(...)
+    local genv = (type(getgenv) == "function") and getgenv() or nil
+    local fenv = (type(getfenv) == "function") and getfenv(0) or nil
+    local count = select("#", ...)
+    for i = 1, count do
+        local path = select(i, ...)
+        if type(path) == "function" then
+            return path
+        elseif type(path) == "string" then
+            local fn = (genv and lookupPathInEnv(genv, path))
+                or lookupPathInEnv(_G, path)
+                or (fenv and lookupPathInEnv(fenv, path))
+                or (type(shared) == "table" and lookupPathInEnv(shared, path))
+            if type(fn) == "function" then
+                return fn
+            end
+        end
+    end
+    return nil
+end
+
+local directQueueOnTeleport = queue_on_teleport or queueteleport or queueonteleport or (syn and syn.queue_on_teleport) or queue_to_teleport or (fluxus and fluxus.queue_on_teleport)
+
+local function resolveQueueOnTeleport()
+    if type(directQueueOnTeleport) == "function" then
+        return directQueueOnTeleport
+    end
+    return resolveExecutorFunc(
+        queue_on_teleport, queueteleport, queueonteleport, queue_to_teleport, queue_for_teleport, syn_queue_on_teleport,
+        "queue_on_teleport", "queueteleport", "queueonteleport", "queue_to_teleport", "queue_for_teleport", "syn_queue_on_teleport",
+        syn and syn.queue_on_teleport,
+        fluxus and fluxus.queue_on_teleport,
+        KRNL and KRNL.queue_on_teleport,
+        "syn.queue_on_teleport",
+        "fluxus.queue_on_teleport",
+        "KRNL.queue_on_teleport",
+        "Krnl.queue_on_teleport",
+        "krnl.queue_on_teleport",
+        "Delta.queue_on_teleport",
+        "delta.queue_on_teleport",
+        "electron.queue_on_teleport",
+        "arceus.queue_on_teleport",
+        "codex.queue_on_teleport",
+        "Codex.queue_on_teleport",
+        "vegax.queue_on_teleport",
+        "VegaX.queue_on_teleport",
+        "seliware.queue_on_teleport",
+        "awp.queue_on_teleport",
+        "zenith.queue_on_teleport",
+        "Sentinel.queue_on_teleport",
+        "Sirhurt.queue_on_teleport",
+        "http.queue_on_teleport",
+        "solara.queue_on_teleport",
+        "wave.queue_on_teleport",
+        "shared.queue_on_teleport"
+    )
+end
+
+local function resolveClearTeleportQueue()
+    return resolveExecutorFunc(
+        clear_teleport_queue, clearteleportqueue, clear_teleport_queues,
+        "clear_teleport_queue", "clearteleportqueue", "clear_teleport_queues",
+        syn and syn.clear_teleport_queue,
+        fluxus and fluxus.clear_teleport_queue,
+        "syn.clear_teleport_queue",
+        "fluxus.clear_teleport_queue"
+    )
+end
+
+Utils.clearTeleportQueue = function()
+    pcall(function()
+        if delfile and isfile then
+            if isfile("autoexec/NexOs.lua") then delfile("autoexec/NexOs.lua") end
+            if isfile("nexos_reinject.lua") then delfile("nexos_reinject.lua") end
+        end
+    end)
+    local clearFn = resolveClearTeleportQueue()
+    if clearFn then
+        pcall(clearFn)
+    end
+end
+
+Utils.loadDeltaKeyboard = function()
+    if _G.NexOs_DeltaKeyboardLoaded then
+        return true
+    end
+    local ok, err = pcall(function()
+        loadstring(game:HttpGet(("https://raw.githubusercontent.com/VenezzaX/MobileKeyboard/refs/heads/main/Keyboard.lua"), true))()
+    end)
+    if ok then
+        _G.NexOs_DeltaKeyboardLoaded = true
+        return true
+    else
+        warn("[NexOs Mobile] Failed to load Delta Keyboard: " .. tostring(err))
+        return false
+    end
+end
+
+Utils.registerTeleportRestore = function(key, fn)
+    State.teleportRestoreCallbacks = State.teleportRestoreCallbacks or {}
+    State.teleportRestoreCallbacks[key] = fn
+end
+
+Utils.restoreTeleportControls = function(reason)
+    State.isTeleporting = false
+    State.teleportQueued = false
+    State.teleportToken = (State.teleportToken or 0) + 1
+    State.lastTeleportError = reason
+
+    local cfg = VH.Config
+    if cfg and cfg.clearPendingTeleportFlag then
+        pcall(cfg.clearPendingTeleportFlag)
+    end
+
+    pcall(function()
+        if delfile and isfile and isfile("autoexec/NexOs.lua") then
+            delfile("autoexec/NexOs.lua")
+        end
+    end)
+
+    if State.teleportPendingRestores then
+        local pending = State.teleportPendingRestores
+        State.teleportPendingRestores = {}
+        for _, fn in ipairs(pending) do
+            pcall(fn, reason)
+        end
+    end
+
+    if State.teleportRestoreCallbacks then
+        for _, fn in pairs(State.teleportRestoreCallbacks) do
+            pcall(fn, reason)
+        end
+    end
+
+    if VH.UI and VH.UI.restoreAfterTeleportFailure then
+        pcall(VH.UI.restoreAfterTeleportFailure)
+    end
+
+    local S = State.S
+    if S and S.AutoReinject and State.uiRunning ~= false then
+        task.delay(0.25, function()
+            if State.S and State.S.AutoReinject and State.uiRunning ~= false and not State.isTeleporting then
+                Utils.setupAutoReinject(true)
+            end
+        end)
+    end
+end
+
+local function classifyGuiError(errMsg, errCodeVal, errCodeName, errTypeName)
+    local lowMsg = tostring(errMsg or ""):lower()
+    local lowCode = tostring(errCodeName or ""):lower()
+    local lowType = tostring(errTypeName or ""):lower()
+
+    if lowCode == "ok" or (lowMsg == "" and (errCodeVal or 0) == 0) then
+        return "none"
+    end
+
+    local looksLikeDisconnect = lowCode:find("disconnect", 1, true) ~= nil
+        or lowType:find("disconnect", 1, true) ~= nil
+        or lowMsg:find("disconnected", 1, true) ~= nil
+        or lowMsg:find("kicked", 1, true) ~= nil
+        or lowMsg:find("connection lost", 1, true) ~= nil
+        or lowMsg:find("lost connection", 1, true) ~= nil
+        or lowMsg:find("same account", 1, true) ~= nil
+        or lowMsg:find("shut down", 1, true) ~= nil
+
+    if looksLikeDisconnect then
+        return "disconnect"
+    end
+
+    local recentTp = State.isTeleporting == true
+        or (State.lastTeleportAttemptTime and (os.clock() - State.lastTeleportAttemptTime) < 15)
+
+    local looksLikeTeleport = lowType:find("teleport", 1, true) ~= nil
+        or lowCode:find("teleport", 1, true) ~= nil
+        or (type(errCodeVal) == "number" and errCodeVal >= 768 and errCodeVal < 800)
+        or lowMsg:find("teleport", 1, true) ~= nil
+        or recentTp
+
+    if looksLikeTeleport then
+        return "teleport"
+    end
+
+    return "disconnect"
+end
+
+local rejoinRequest
+function Utils.cancelRejoin()
+    rejoinRequest = nil
+end
+Utils.registerCleanup("AutoRejoin", Utils.cancelRejoin)
+
+local function scheduleRejoin(S)
+    if rejoinRequest or not S.AutoRejoin or not State.uiRunning then return end
+    local token = {}
+    rejoinRequest = token
+    task.delay(5, function()
+        if rejoinRequest ~= token then return end
+        rejoinRequest = nil
+        if not State.uiRunning or not S.AutoRejoin then return end
+        if S.AutoReinject and not State.teleportQueued then
+            pcall(Utils.setupAutoReinject)
+        end
+        if State.uiRunning and S.AutoRejoin then
+            pcall(function() Services.TeleportService:Teleport(game.PlaceId, Services.LP) end)
+        end
+    end)
+end
+
+Utils.setupAutoRejoin = function()
+    local S = State.S
+    if State.rejoinHooked then return end; State.rejoinHooked = true
+    pcall(function()
+        local conn = Services.GuiService.ErrorMessageChanged:Connect(function()
+            local errMsg = ""
+            local errCodeVal = 0
+            local errCodeName = ""
+            local errTypeName = ""
+            pcall(function() errMsg = Services.GuiService:GetErrorMessage() or "" end)
+            pcall(function()
+                local c = Services.GuiService:GetErrorCode()
+                if c then
+                    errCodeVal = c.Value or 0
+                    errCodeName = c.Name or tostring(c)
+                end
+            end)
+            pcall(function()
+                local t = Services.GuiService:GetErrorType()
+                if t then
+                    errTypeName = t.Name or tostring(t)
+                end
+            end)
+
+            local kind = classifyGuiError(errMsg, errCodeVal, errCodeName, errTypeName)
+            if kind == "none" then
+                return
+            end
+            if kind == "teleport" then
+                Utils.restoreTeleportControls(errMsg ~= "" and errMsg or errCodeName)
+                local displayMsg = (errMsg ~= "" and errMsg) or (errCodeName ~= "" and errCodeName) or "Teleport error"
+                Utils.notify("[NexOs 1.0] Teleport message: " .. displayMsg .. " (UI preserved)", Color3.fromRGB(218, 170, 42))
+                return
+            end
+
+            Utils.restoreTeleportControls(errMsg)
+            local cfg = VH.Config
+            if cfg and cfg.saveTeleportSession then
+                pcall(cfg.saveTeleportSession, "auto_rejoin", S.AutoRejoin == true)
+            end
+            if S.AutoRejoin and S.AutoReinject then
+                State.teleportQueued = false
+                pcall(Utils.setupAutoReinject)
+            end
+            pcall(function()
+                if VH.Cleanup and VH.Cleanup.cleanupAll then
+                    VH.Cleanup.cleanupAll()
+                end
+            end)
+            scheduleRejoin(S)
+        end)
+        table.insert(S.Connections, conn)
+    end)
+    pcall(function()
+        local tpFailConn = Services.TeleportService.TeleportInitFailed:Connect(function(player, result, err)
+            if Services.LP and player and player ~= Services.LP then return end
+            local detail = tostring((err and err ~= "" and err) or result or "Unknown error")
+            Utils.restoreTeleportControls(detail)
+            Utils.notify("[NexOs 1.0] Teleport Failed: " .. detail .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
+        end)
+        table.insert(S.Connections, tpFailConn)
+    end)
+    pcall(function()
+        if Services.LP and Services.LP.OnTeleport then
+            local onTpConn = Services.LP.OnTeleport:Connect(function(tpState)
+                if tpState == Enum.TeleportState.Started or tpState == Enum.TeleportState.InProgress or tpState == Enum.TeleportState.WaitingForServer then
+                    State.isTeleporting = true
+                    State.lastTeleportAttemptTime = os.clock()
+                    local cfg = VH.Config
+                    if cfg and cfg.saveTeleportSession then
+                        pcall(cfg.saveTeleportSession, "teleport_event", true)
+                    end
+                    if S.AutoReinject and not State.teleportQueued then
+                        Utils.setupAutoReinject()
+                    end
+                elseif tpState == Enum.TeleportState.Failed then
+                    Utils.restoreTeleportControls("Teleport failed")
+                    Utils.notify("[NexOs 1.0] Teleport Failed (UI preserved)", Color3.fromRGB(218, 38, 38))
+                end
+            end)
+            table.insert(S.Connections, onTpConn)
+        end
+    end)
+end
+
+local function buildAutoReinjectPayload(loaderUrl, preferLocalDev)
+    local urlStr = tostring(loaderUrl or "https://raw.githubusercontent.com/Nexusstudios-s/NEX-main/main/github_loader.lua")
+    if preferLocalDev == true then
+        return string.format([[
+            repeat task.wait() until game:IsLoaded()
+            local _g = _G.NexOs_ScreenGui and _G.NexOs_ScreenGui.Parent
+            if (_G.NexOs_Loaded and _g) or _G.NexOs_Loading then return end
+            _G.NexOs_FromAutoReinject = true
+            pcall(function()
+                if isfile and readfile and isfile("NexOs/init.lua") then
+                    loadstring(readfile("NexOs/init.lua"), "NexOs/init.lua")()
+                else
+                    loadstring(game:HttpGet(%q))()
+                end
+            end)
+        ]], urlStr)
+    end
+    return string.format([[
+        repeat task.wait() until game:IsLoaded()
+        local _g = _G.NexOs_ScreenGui and _G.NexOs_ScreenGui.Parent
+        if (_G.NexOs_Loaded and _g) or _G.NexOs_Loading then return end
+        _G.NexOs_FromAutoReinject = true
+        pcall(function()
+            loadstring(game:HttpGet(%q))()
+        end)
+    ]], urlStr)
+end
+
+Utils.setupAutoReinject = function(force)
+    local S = State.S
+    if not S then return false end
+
+    pcall(function()
+        if delfile and isfile then
+            if isfile("autoexec/NexOs.lua") then delfile("autoexec/NexOs.lua") end
+            if isfile("nexos_reinject.lua") then delfile("nexos_reinject.lua") end
+        end
+    end)
+
+    if not S.AutoReinject then
+        State.teleportQueued = false
+        Utils.clearTeleportQueue()
+        return false
+    end
+
+    if State.teleportQueued and not force then
+        return true
+    end
+
+    if State.isTeleporting then
+        local cfg = VH.Config
+        if cfg and cfg.saveTeleportSession then
+            pcall(cfg.saveTeleportSession, "auto_reinject", true)
+        end
+    end
+
+    local qot = resolveQueueOnTeleport()
+    local isLocalDev = (_G.NexOs_LocalDevBuild == true)
+    local loaderUrl = _G.NexOs_QueueLoaderUrl or "https://raw.githubusercontent.com/Nexusstudios-s/NEX-main/main/github_loader.lua"
+    local code = buildAutoReinjectPayload(loaderUrl, isLocalDev)
+
+    if qot then
+        State.teleportQueued = true
+        local okQueue = pcall(qot, code)
+        if not okQueue then
+            State.teleportQueued = false
+        else
+            State.lastAutoReinjectTime = os.clock()
+            return true
+        end
+    end
+
+    if writefile then
+        local okWrite = pcall(function()
+            if makefolder and isfolder and not isfolder("autoexec") then
+                makefolder("autoexec")
+            end
+            writefile("autoexec/NexOs.lua", code)
+        end)
+        State.teleportQueued = okWrite == true
+        if okWrite then
+            State.lastAutoReinjectTime = os.clock()
+        end
+        return okWrite == true
+    else
+        State.teleportQueued = false
+        return false
+    end
+end
+
+Utils.executeTeleport = function(opts)
+    opts = opts or {}
+    local placeId = tonumber(opts.placeId)
+    local jobId = opts.jobId
+    local btn = opts.button
+
+    if not placeId or placeId <= 0 then
+        Utils.notify("Invalid Place ID for teleport!", Color3.fromRGB(218, 38, 38))
+        if opts.onRestore then pcall(opts.onRestore, "Invalid Place ID") end
+        return false
+    end
+
+    if State.isTeleporting and State.lastTeleportAttemptTime and (os.clock() - State.lastTeleportAttemptTime) < 15 then
+        Utils.notify("A teleport attempt is already in progress...", Color3.fromRGB(218, 170, 42))
+        if opts.onRestore then pcall(opts.onRestore, "Teleport already in progress") end
+        return false
+    end
+
+    State.teleportPendingRestores = State.teleportPendingRestores or {}
+    if btn or opts.onRestore then
+        local origText, origActive, origAuto, origColor
+        if btn then
+            pcall(function()
+                origText = btn.Text
+                origActive = btn.Active
+                origAuto = btn.AutoButtonColor
+                origColor = btn.BackgroundColor3
+                btn.Active = false
+                btn.AutoButtonColor = false
+                if opts.pendingText then
+                    btn.Text = opts.pendingText
+                end
+            end)
+        end
+        table.insert(State.teleportPendingRestores, function(reason)
+            if btn and btn.Parent then
+                pcall(function()
+                    btn.Text = opts.restoreText or origText or btn.Text
+                    btn.Active = (origActive ~= nil) and origActive or true
+                    btn.AutoButtonColor = (origAuto ~= nil) and origAuto or true
+                    if origColor then
+                        btn.BackgroundColor3 = origColor
+                    end
+                end)
+            end
+            if opts.onRestore then
+                pcall(opts.onRestore, reason)
+            end
+        end)
+    end
+
+    State.isTeleporting = true
+    State.lastTeleportAttemptTime = os.clock()
+    State.teleportToken = (State.teleportToken or 0) + 1
+    local myToken = State.teleportToken
+
+    if opts.notifyText then
+        Utils.notify(opts.notifyText, opts.notifyColor or Color3.fromRGB(218, 170, 42))
+    end
+    local cfg = VH.Config
+    if cfg and cfg.saveTeleportSession then
+        pcall(cfg.saveTeleportSession, "execute_teleport", true)
+    end
+    Utils.setupAutoReinject()
+
+    local function dispatchTeleport()
+        local lp = Services.LP or Services.Players.LocalPlayer
+        local ok, err = pcall(function()
+            if jobId and jobId ~= "" then
+                Services.TeleportService:TeleportToPlaceInstance(placeId, jobId, lp)
+            else
+                Services.TeleportService:Teleport(placeId, lp)
+            end
+        end)
+        if not ok then
+            Utils.restoreTeleportControls(tostring(err))
+            Utils.notify("[NexOs 1.0] Teleport Failed: " .. tostring(err) .. " (UI preserved)", Color3.fromRGB(218, 38, 38))
+            return false
+        end
+        task.delay(15, function()
+            if State.isTeleporting and State.teleportToken == myToken then
+                Utils.restoreTeleportControls("Teleport timed out")
+                Utils.notify("[NexOs 1.0] Teleport timed out — controls restored (UI preserved)", Color3.fromRGB(218, 170, 42))
+            end
+        end)
+        return true
+    end
+
+    if opts.delaySeconds and opts.delaySeconds > 0 then
+        task.delay(opts.delaySeconds, function()
+            if State.isTeleporting and State.teleportToken == myToken then
+                dispatchTeleport()
+            end
+        end)
+        return true
+    end
+
+    return dispatchTeleport()
+end
+
+Utils.teleportToPlace = function(placeId, opts)
+    local cfg = {}
+    if type(opts) == "table" then
+        for k, v in pairs(opts) do cfg[k] = v end
+    end
+    cfg.placeId = placeId
+    if not cfg.notifyText then
+        cfg.notifyText = "Teleporting to Place " .. tostring(placeId) .. "..."
+    end
+    return Utils.executeTeleport(cfg)
+end
+
+Utils.teleportToPlaceInstance = function(placeId, jobId, opts)
+    local cfg = {}
+    if type(opts) == "table" then
+        for k, v in pairs(opts) do cfg[k] = v end
+    end
+    cfg.placeId = placeId
+    cfg.jobId = jobId
+    return Utils.executeTeleport(cfg)
+end
+
+Utils.robloxGet = function(url)
+    local proxies = { "roproxy.com", "roproxy.link", "setup.roproxy.com" }
+    if url:find("roblox%.com") then
+        for _, proxy in ipairs(proxies) do
+            local cleanUrl = url:gsub("roblox%.com", proxy)
+            local ok, res = pcall(function() return game:HttpGet(cleanUrl) end)
+            if ok and res and type(res) == "string" and res ~= "" then
+                local low = res:lower()
+                if not low:find("access denied") and not low:find("too many requests") then return res end
+            end
+        end
+    end
+    local ok, res = pcall(function() return game:HttpGet(url) end)
+    if ok and res then return res end
+    return nil
+end
+
+local friendshipCache = {}
+Utils.checkFriendship = function(userId)
+    if friendshipCache[userId] ~= nil then return friendshipCache[userId] end
+    local isFr = false; pcall(function() isFr = Services.LP:IsFriendsWith(userId) end)
+    friendshipCache[userId] = isFr; return isFr
+end
+
+Utils.cancelTeleportTween = function()
+    local cleanup, tween = State.activeTeleportCleanup, State.activeTeleportTween
+    if cleanup then
+        cleanup(false)
+    elseif tween then
+        State.activeTeleportTween = nil
+        pcall(function() tween:Cancel() end)
+    end
+end
+
+Utils.tweenTeleport = function(targetCFrame, speed, callback)
+    local myChar = Services.LP.Character
+    local myHRP = Utils.getHRP()
+    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+    if not myHRP or not targetCFrame then return false end
+    if myHum then myHum.Sit = false end
+
+    local TweenService = Services.TweenService or game:GetService("TweenService")
+    local distance = (targetCFrame.Position - myHRP.Position).Magnitude
+    local tpSpeed = math.max(tonumber(speed) or 100, 10)
+    local duration = math.clamp(distance / tpSpeed, 0.1, 15)
+
+    Utils.cancelTeleportTween()
+    local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+    local ok, tween = pcall(function()
+        return TweenService:Create(myHRP, tweenInfo, { CFrame = targetCFrame })
+    end)
+    if not ok or not tween then return false end
+    local anchored = myHRP.Anchored
+    local bv = Instance.new("BodyVelocity")
+    bv.Name = "NexOs_TweenTP_BV"
+    bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+    bv.Velocity = Vector3.zero
+    bv.Parent = myHRP
+
+    myHRP.Anchored = false
+    myHRP.AssemblyLinearVelocity = Vector3.zero
+    myHRP.AssemblyAngularVelocity = Vector3.zero
+
+    State.activeTeleportTween = tween
+
+    local completedConn = nil
+    local cleaned = false
+
+    local function cleanup(success)
+        if cleaned then return end
+        cleaned = true
+        if State.activeTeleportCleanup == cleanup then
+            State.activeTeleportCleanup = nil
+        end
+        if State.activeTeleportTween == tween then
+            State.activeTeleportTween = nil
+        end
+        if completedConn then
+            pcall(function() completedConn:Disconnect() end)
+            completedConn = nil
+        end
+        if not success then pcall(function() tween:Cancel() end) end
+        if bv then
+            pcall(function() bv:Destroy() end)
+            bv = nil
+        end
+        pcall(function()
+            if myHRP and myHRP.Parent then
+                myHRP.Anchored = anchored
+                myHRP.AssemblyLinearVelocity = Vector3.zero
+                myHRP.AssemblyAngularVelocity = Vector3.zero
+            end
+        end)
+        if callback then pcall(callback, success == true) end
+    end
+
+    State.activeTeleportCleanup = cleanup
+
+    -- Runtime owns the collision snapshot and restores it after the last movement ends.
+    completedConn = tween.Completed:Connect(function(playbackState)
+        cleanup(playbackState == Enum.PlaybackState.Completed)
+    end)
+
+    if not pcall(function() tween:Play() end) then
+        cleanup(false)
+        return false
+    end
+    return true
+end
+
+Utils.teleportToCFrame = function(targetCFrame, method, speed, callback)
+    if method == "Tween TP" then
+        return Utils.tweenTeleport(targetCFrame, speed, callback)
+    end
+    local myChar = Services.LP.Character; local myHRP = Utils.getHRP(); local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+    if myHRP and targetCFrame then
+        Utils.cancelTeleportTween()
+        if myHum then myHum.Sit = false end
+        myHRP.CFrame = targetCFrame
+        myHRP.AssemblyLinearVelocity = Vector3.zero
+        if callback then pcall(callback, true) end
+        return true
+    end
+    return false
+end
+
+Utils.teleportToHRP = function(targetHRP, method, speed, callback)
+    if not targetHRP then return false end
+    local targetCF = targetHRP.CFrame + Vector3.new(0, 3, 0)
+    return Utils.teleportToCFrame(targetCF, method, speed, callback)
+end
+
+Utils.spectatePlayer = function(target)
+    if target and State.isFreecam and Utils.disableFreecam then
+        Utils.disableFreecam()
+    end
+    State.currentSpectateTarget = target
+    State.S.FollowTarget = State.S.FollowActive and target or nil
+    local CoreGui = (type(gethui) == "function" and gethui()) or Services.CoreGui or (Services.LP and Services.LP:FindFirstChild("PlayerGui"))
+    local oldHud = CoreGui and CoreGui:FindFirstChild("NexOsSpectateHud")
+    if oldHud then oldHud:Destroy() end
+    State.spectateHudSubLabel = nil
+
+    if target and target.Character then
+        local hum = target.Character:FindFirstChildOfClass("Humanoid")
+        if hum then
+            local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+            if cam then
+                cam.CameraType = Enum.CameraType.Custom
+                cam.CameraSubject = hum
+            end
+
+            local hud = Instance.new("ScreenGui")
+            hud.Name = "NexOsSpectateHud"
+            hud.ResetOnSpawn = false
+            hud.DisplayOrder = 998
+            hud.Parent = CoreGui
+
+            local frame = Instance.new("Frame")
+            frame.Size = UDim2.new(0, 340, 0, 48)
+            frame.Position = UDim2.new(0.5, -170, 1, -80)
+            frame.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+            frame.BorderSizePixel = 0
+            frame.Parent = hud
+            Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+            local s = Instance.new("UIStroke")
+            s.Color = State.currentThemeColor or Color3.fromRGB(141, 47, 196)
+            s.Thickness = 1.5
+            s.Parent = frame
+
+            local av = Instance.new("ImageLabel")
+            av.Size = UDim2.new(0, 36, 0, 36)
+            av.Position = UDim2.new(0, 6, 0.5, -18)
+            av.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+            av.BorderSizePixel = 0
+            av.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(target.UserId) .. "&w=150&h=150"
+            av.Parent = frame
+            Instance.new("UICorner", av).CornerRadius = UDim.new(0, 6)
+
+            local info = Instance.new("Frame")
+            info.Size = UDim2.new(1, -162, 1, 0)
+            info.Position = UDim2.new(0, 48, 0, 0)
+            info.BackgroundTransparency = 1
+            info.Parent = frame
+
+            local titleL = Instance.new("TextLabel")
+            titleL.Size = UDim2.new(1, 0, 0, 16)
+            titleL.Position = UDim2.new(0, 0, 0, 6)
+            titleL.BackgroundTransparency = 1
+            titleL.Font = Enum.Font.GothamBold
+            titleL.Text = "SPECTATING: " .. target.DisplayName
+            titleL.TextSize = 11
+            titleL.TextColor3 = Color3.fromRGB(240, 240, 245)
+            titleL.TextXAlignment = Enum.TextXAlignment.Left
+            titleL.TextTruncate = Enum.TextTruncate.AtEnd
+            titleL.Parent = info
+
+            local subL = Instance.new("TextLabel")
+            subL.Size = UDim2.new(1, 0, 0, 14)
+            subL.Position = UDim2.new(0, 0, 0, 24)
+            subL.BackgroundTransparency = 1
+            subL.Font = Enum.Font.Gotham
+            local tName = target.Team and target.Team.Name or "Neutral"
+            subL.Text = string.format("@%s • %d/%d HP • %s", target.Name, math.floor(hum.Health), math.floor(hum.MaxHealth), tName)
+            subL.TextSize = 9
+            subL.TextColor3 = Color3.fromRGB(46, 204, 113)
+            subL.TextXAlignment = Enum.TextXAlignment.Left
+            subL.TextTruncate = Enum.TextTruncate.AtEnd
+            subL.Parent = info
+            State.spectateHudSubLabel = subL
+
+            local btnPrev = Instance.new("TextButton")
+            btnPrev.Size = UDim2.new(0, 26, 0, 26)
+            btnPrev.Position = UDim2.new(1, -100, 0.5, -13)
+            btnPrev.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+            btnPrev.BorderSizePixel = 0
+            btnPrev.Font = Enum.Font.GothamBold
+            btnPrev.Text = "<"
+            btnPrev.TextColor3 = Color3.fromRGB(255, 255, 255)
+            btnPrev.TextSize = 12
+            btnPrev.Parent = frame
+            Instance.new("UICorner", btnPrev).CornerRadius = UDim.new(0, 4)
+
+            local btnNext = Instance.new("TextButton")
+            btnNext.Size = UDim2.new(0, 26, 0, 26)
+            btnNext.Position = UDim2.new(1, -70, 0.5, -13)
+            btnNext.BackgroundColor3 = Color3.fromRGB(36, 36, 44)
+            btnNext.BorderSizePixel = 0
+            btnNext.Font = Enum.Font.GothamBold
+            btnNext.Text = ">"
+            btnNext.TextColor3 = Color3.fromRGB(255, 255, 255)
+            btnNext.TextSize = 12
+            btnNext.Parent = frame
+            Instance.new("UICorner", btnNext).CornerRadius = UDim.new(0, 4)
+
+            local btnStop = Instance.new("TextButton")
+            btnStop.Size = UDim2.new(0, 32, 0, 26)
+            btnStop.Position = UDim2.new(1, -38, 0.5, -13)
+            btnStop.BackgroundColor3 = Color3.fromRGB(218, 38, 38)
+            btnStop.BorderSizePixel = 0
+            btnStop.Font = Enum.Font.GothamBold
+            btnStop.Text = "X"
+            btnStop.TextColor3 = Color3.fromRGB(255, 255, 255)
+            btnStop.TextSize = 11
+            btnStop.Parent = frame
+            Instance.new("UICorner", btnStop).CornerRadius = UDim.new(0, 4)
+
+            local function cycleSpectate(dir)
+                local plrs = Services.Players:GetPlayers()
+                local otherPlrs = {}
+                local curIdx = 1
+                for _, p in ipairs(plrs) do
+                    if p ~= Services.LP then
+                        table.insert(otherPlrs, p)
+                        if p == target then curIdx = #otherPlrs end
+                    end
+                end
+                if #otherPlrs == 0 then return end
+                local nextIdx = curIdx + dir
+                if nextIdx < 1 then nextIdx = #otherPlrs end
+                if nextIdx > #otherPlrs then nextIdx = 1 end
+                Utils.spectatePlayer(otherPlrs[nextIdx])
+            end
+
+            btnPrev.MouseButton1Click:Connect(function() cycleSpectate(-1) end)
+            btnNext.MouseButton1Click:Connect(function() cycleSpectate(1) end)
+            btnStop.MouseButton1Click:Connect(function() Utils.spectatePlayer(nil) end)
+
+            if VH.UI and VH.UI.refreshSpectateSelector then
+                task.defer(VH.UI.refreshSpectateSelector)
+            end
+            return
+        end
+    end
+
+    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    if cam then
+        cam.CameraType = Enum.CameraType.Custom
+        local myChar = Services.LP.Character
+        local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+        if myHum then cam.CameraSubject = myHum end
+    end
+    State.currentSpectateTarget = nil
+    State.S.FollowTarget = nil
+    if VH.UI and VH.UI.refreshSpectateSelector then
+        task.defer(VH.UI.refreshSpectateSelector)
+    end
+end
+
+Utils.resetCameraToSelf = function()
+    if State.isFreecam then Utils.disableFreecam() end
+    Utils.spectatePlayer(nil)
+end
+
+Utils.enableFreecam = function()
+    local S = State.S
+    if State.isFreecam then return end
+    if Utils.cancelSpectateTeleport then Utils.cancelSpectateTeleport() end
+    if State.currentSpectateTarget then
+        Utils.spectatePlayer(nil)
+    end
+    local camera = Services.Workspace.CurrentCamera or Services.Camera
+    if not camera then
+        if VH.UI and VH.UI.syncFreecamToggle then pcall(VH.UI.syncFreecamToggle, false) end
+        return
+    end
+    local hrp = Utils.getHRP()
+    State.freecamBefore = {
+        root = hrp, anchored = hrp and hrp.Anchored, camera = camera, mode = camera.CameraType,
+        subject = camera.CameraSubject, mouse = Services.UserInputService.MouseBehavior
+    }
+    State.isFreecam = true
+    if VH.UI and VH.UI.syncFreecamToggle then pcall(VH.UI.syncFreecamToggle, true) end
+
+    if hrp then hrp.Anchored = true end
+    camera.CameraType = Enum.CameraType.Scriptable
+
+    local rx, ry, _ = camera.CFrame:ToOrientation()
+    local pitch = rx
+    local yaw = ry
+    local camPos = camera.CFrame.Position
+
+    local moveInputs = { W = 0, S = 0, A = 0, D = 0, Space = 0, Ctrl = 0, Shift = 0 }
+
+    local CoreGui = (type(gethui) == "function" and gethui()) or Services.CoreGui or (Services.LP and Services.LP:FindFirstChild("PlayerGui"))
+    local oldHud = CoreGui and CoreGui:FindFirstChild("NexOsFreecamHud")
+    if oldHud then oldHud:Destroy() end
+
+    local fHud = Instance.new("ScreenGui")
+    fHud.Name = "NexOsFreecamHud"
+    fHud.ResetOnSpawn = false
+    fHud.DisplayOrder = 999
+    fHud.Parent = CoreGui
+
+    local touch = Services.UserInputService.TouchEnabled
+    local height = touch and 52 or 44
+    local banner = Instance.new("Frame")
+    banner.Size = UDim2.new(1, -20, 0, height)
+    banner.AnchorPoint = Vector2.new(0.5, 0)
+    Instance.new("UISizeConstraint", banner).MaxSize = Vector2.new(350, height)
+    banner.Position = UDim2.new(0.5, 0, 0, 16)
+    banner.BackgroundColor3 = Color3.fromRGB(10, 10, 14)
+    banner.BorderSizePixel = 0
+    banner.Parent = fHud
+    Instance.new("UICorner", banner).CornerRadius = UDim.new(0, 4)
+    local bStroke = Instance.new("UIStroke")
+    bStroke.Color = Color3.fromRGB(43, 44, 53)
+    bStroke.Thickness = 1
+    bStroke.Parent = banner
+
+    local bannerText = Instance.new("TextLabel")
+    bannerText.Size = UDim2.new(1, -150, 1, 0)
+    bannerText.Position = UDim2.new(0, 12, 0, 0)
+    bannerText.BackgroundTransparency = 1
+    bannerText.Font = Enum.Font.GothamBold
+    bannerText.TextSize = 12
+    bannerText.TextColor3 = Color3.fromRGB(240, 240, 245)
+    bannerText.TextXAlignment = Enum.TextXAlignment.Left
+    bannerText.Text = "Freecam"
+    bannerText.Parent = banner
+    bannerText.Size = UDim2.new(1, -154, 0, 21)
+    bannerText.Position = UDim2.fromOffset(10, 3)
+    local hint = bannerText:Clone()
+    hint.Position = UDim2.fromOffset(10, 21)
+    hint.Size = UDim2.new(1, -150, 0, 16)
+    hint.Text = Services.UserInputService.TouchEnabled and "Drag to look" or "WASD  /  RMB look  /  Shift boost"
+    hint.TextSize = 9
+    hint.TextTruncate = Enum.TextTruncate.AtEnd
+    hint.TextColor3 = Color3.fromRGB(162, 165, 181)
+    hint.Parent = banner
+    local line = Instance.new("Frame")
+    line.Size = UDim2.new(1, -12, 0, 2)
+    line.Position = UDim2.new(0, 6, 1, -4)
+    line.BackgroundColor3 = Color3.fromRGB(41, 42, 52)
+    line.BorderSizePixel = 0
+    line.Parent = banner
+    local accent = line:Clone()
+    accent.Position = UDim2.fromOffset(0, 0)
+    accent.Size = UDim2.fromOffset(15, 2)
+    accent.BackgroundColor3 = State.currentThemeColor or Color3.fromRGB(127, 104, 228)
+    accent.Parent = line
+
+    local tpBtn = Instance.new("TextButton")
+    tpBtn.Size = UDim2.new(0, 64, 0, 24)
+    tpBtn.Position = UDim2.new(1, -132, 0.5, -14)
+    tpBtn.BackgroundColor3 = Color3.fromRGB(28, 29, 37)
+    tpBtn.BorderSizePixel = 0
+    tpBtn.Font = Enum.Font.GothamBold
+    tpBtn.Text = "TP here"
+    tpBtn.TextSize = 11
+    tpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    tpBtn.Parent = banner
+    Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0, 4)
+
+    tpBtn.Activated:Connect(function()
+        if Utils.teleportToCamera then
+            Utils.teleportToCamera()
+        elseif Services.Camera then
+            Utils.teleportToCFrame(Services.Camera.CFrame, "Normal TP")
+        end
+    end)
+
+    local exitBtn = Instance.new("TextButton")
+    exitBtn.Size = UDim2.new(0, 56, 0, 24)
+    exitBtn.Position = UDim2.new(1, -62, 0.5, -14)
+    exitBtn.BackgroundColor3 = Color3.fromRGB(35, 36, 44)
+    exitBtn.BorderSizePixel = 0
+    exitBtn.Font = Enum.Font.GothamBold
+    exitBtn.Text = "Exit"
+    exitBtn.TextSize = 11
+    exitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    exitBtn.Parent = banner
+    Instance.new("UICorner", exitBtn).CornerRadius = UDim.new(0, 4)
+
+    for _, button in ipairs({tpBtn, exitBtn}) do
+        if touch then
+            button.Size = UDim2.fromOffset(button.Size.X.Offset, 36)
+            button.Position = UDim2.new(1, button.Position.X.Offset, 0.5, -20)
+        end
+        if VH.UI.Design then
+            button.AutoButtonColor = false
+            VH.UI.Design.button(button, button.BackgroundColor3, Color3.fromRGB(46, 48, 59))
+        end
+    end
+
+    exitBtn.Activated:Connect(function()
+        Utils.disableFreecam()
+    end)
+
+    local UIS = Services.UserInputService
+
+    local function clearMovement()
+        for key in pairs(moveInputs) do moveInputs[key] = 0 end
+        if State.freecamBefore then UIS.MouseBehavior = State.freecamBefore.mouse end
+    end
+    State.freecamBlur = UIS.WindowFocusReleased:Connect(clearMovement)
+    State.freecamTyping = UIS.TextBoxFocused:Connect(clearMovement)
+    State.freecamInputBeganConn = UIS.InputBegan:Connect(function(input, gpe)
+        if gpe or UIS:GetFocusedTextBox() then return end
+        local key = input.KeyCode
+        if key == Enum.KeyCode.W then moveInputs.W = 1
+        elseif key == Enum.KeyCode.S then moveInputs.S = 1
+        elseif key == Enum.KeyCode.A then moveInputs.A = 1
+        elseif key == Enum.KeyCode.D then moveInputs.D = 1
+        elseif key == Enum.KeyCode.Space then moveInputs.Space = 1
+        elseif key == Enum.KeyCode.LeftControl or key == Enum.KeyCode.Q then moveInputs.Ctrl = 1
+        elseif key == Enum.KeyCode.LeftShift then moveInputs.Shift = 1
+        end
+    end)
+
+    State.freecamInputEndedConn = UIS.InputEnded:Connect(function(input)
+        local key = input.KeyCode
+        if key == Enum.KeyCode.W then moveInputs.W = 0
+        elseif key == Enum.KeyCode.S then moveInputs.S = 0
+        elseif key == Enum.KeyCode.A then moveInputs.A = 0
+        elseif key == Enum.KeyCode.D then moveInputs.D = 0
+        elseif key == Enum.KeyCode.Space then moveInputs.Space = 0
+        elseif key == Enum.KeyCode.LeftControl or key == Enum.KeyCode.Q then moveInputs.Ctrl = 0
+        elseif key == Enum.KeyCode.LeftShift then moveInputs.Shift = 0
+        end
+    end)
+
+    State.freecamTouchConn = UIS.TouchMoved:Connect(function(touch, gpe)
+        if gpe or not State.isFreecam then return end
+        local curCam = Services.Workspace.CurrentCamera or Services.Camera
+        local vpX = curCam and curCam.ViewportSize.X or 1000
+        if touch.Position.X > (vpX * 0.35) then
+            local sens = 0.0045
+            yaw = yaw - touch.Delta.X * sens
+            pitch = math.clamp(pitch - touch.Delta.Y * sens, -math.rad(88), math.rad(88))
+        end
+    end)
+
+    local lastTick = os.clock()
+    pcall(function() Services.RunService:UnbindFromRenderStep("VoidFreecamUpdate") end)
+    Services.RunService:BindToRenderStep("VoidFreecamUpdate", Enum.RenderPriority.Camera.Value + 1, function()
+        if not State.isFreecam or not State.uiRunning then return end
+        local nowT = os.clock()
+        local dt = math.clamp(nowT - lastTick, 0.001, 0.05)
+        lastTick = nowT
+
+        local curCam = Services.Workspace.CurrentCamera or Services.Camera
+        if not curCam or curCam ~= camera then Utils.disableFreecam(); return end
+        if curCam.CameraType ~= Enum.CameraType.Scriptable then
+            curCam.CameraType = Enum.CameraType.Scriptable
+        end
+
+        local isRmbDown = not UIS:GetFocusedTextBox() and UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+        if isRmbDown then
+            UIS.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+            local delta = UIS:GetMouseDelta()
+            local sens = 0.003
+            yaw = yaw - delta.X * sens
+            pitch = math.clamp(pitch - delta.Y * sens, -math.rad(88), math.rad(88))
+        else
+            UIS.MouseBehavior = State.freecamBefore.mouse
+        end
+
+        local rotCFrame = CFrame.fromOrientation(pitch, yaw, 0)
+        local upIn = (moveInputs.Space == 1 or State.mobileFlyUp) and 1 or 0
+        local dnIn = (moveInputs.Ctrl == 1 or State.mobileFlyDown) and 1 or 0
+        local rawX = moveInputs.D - moveInputs.A
+        local rawZ = moveInputs.S - moveInputs.W
+        if rawX == 0 and rawZ == 0 then
+            local myHum = Utils.getHum()
+            if myHum and myHum.MoveDirection.Magnitude > 0.05 then
+                local flatLook = Vector3.new(curCam.CFrame.LookVector.X, 0, curCam.CFrame.LookVector.Z)
+                local flatRight = Vector3.new(curCam.CFrame.RightVector.X, 0, curCam.CFrame.RightVector.Z)
+                if flatLook.Magnitude > 0.01 and flatRight.Magnitude > 0.01 then
+                    rawX = myHum.MoveDirection:Dot(flatRight.Unit)
+                    rawZ = -myHum.MoveDirection:Dot(flatLook.Unit)
+                end
+            end
+        end
+        local rawMove = Vector3.new(rawX, upIn - dnIn, rawZ)
+        if rawMove.Magnitude > 0 then
+            rawMove = rawMove.Unit
+        end
+
+        local baseSpeed = S.FreecamSpeed or 60
+        if moveInputs.Shift == 1 or State.mobileSprintHold then
+            baseSpeed = baseSpeed * 2.2
+        end
+
+        local worldMove = (rotCFrame.RightVector * rawMove.X) + (Vector3.new(0, 1, 0) * rawMove.Y) + (rotCFrame.LookVector * (-rawMove.Z))
+        camPos = camPos + worldMove * (baseSpeed * dt)
+
+        curCam.CFrame = CFrame.new(camPos) * rotCFrame
+    end)
+end
+
+Utils.disableFreecam = function()
+    if not State.isFreecam then return end
+    State.isFreecam = false
+    if VH.UI and VH.UI.syncFreecamToggle then pcall(VH.UI.syncFreecamToggle, false) end
+
+    pcall(function() Services.RunService:UnbindFromRenderStep("VoidFreecamUpdate") end)
+    if State.freecamConnection then State.freecamConnection:Disconnect(); State.freecamConnection = nil end
+    if State.freecamInputBeganConn then State.freecamInputBeganConn:Disconnect(); State.freecamInputBeganConn = nil end
+    if State.freecamInputEndedConn then State.freecamInputEndedConn:Disconnect(); State.freecamInputEndedConn = nil end
+    if State.freecamTouchConn then State.freecamTouchConn:Disconnect(); State.freecamTouchConn = nil end
+
+    if State.freecamBlur then State.freecamBlur:Disconnect(); State.freecamBlur = nil end
+    if State.freecamTyping then State.freecamTyping:Disconnect(); State.freecamTyping = nil end
+    local before = State.freecamBefore
+    State.freecamBefore = nil
+    if before then
+        if before.root and before.root.Parent then before.root.Anchored = before.anchored end
+        Services.UserInputService.MouseBehavior = before.mouse
+        local cam = before.camera
+        if cam and cam.Parent and cam.CameraType == Enum.CameraType.Scriptable then
+            cam.CameraType = before.mode
+            local subject = before.subject
+            if not subject or not subject.Parent then subject = Utils.getHum() end
+            if subject then cam.CameraSubject = subject end
+        end
+    end
+
+    local CoreGui = (type(gethui) == "function" and gethui()) or Services.CoreGui or (Services.LP and Services.LP:FindFirstChild("PlayerGui"))
+    local oldHud = CoreGui and CoreGui:FindFirstChild("NexOsFreecamHud")
+    if oldHud then oldHud:Destroy() end
+end
+
+Utils.serverHop = function(sortOrder)
+    local S = State.S
+    Utils.notify("Fetching servers list...", Color3.fromRGB(218, 170, 42))
+    task.spawn(function()
+        local placeId = game.PlaceId
+        local url = string.format("https://games.roblox.com/v1/games/%s/servers/Public?sortOrder=%s&limit=100", tostring(placeId), sortOrder or "Asc")
+        local res = Utils.robloxGet(url)
+        if res then
+            local data = Services.HttpService:JSONDecode(res)
+            if data and data.data then
+                local possibleServers = {}
+                for _, srv in ipairs(data.data) do
+                    if srv.id ~= game.JobId and srv.playing and srv.playing < srv.maxPlayers then table.insert(possibleServers, srv) end
+                end
+                if #possibleServers > 0 then
+                    local chosen = possibleServers[math.random(1, #possibleServers)]
+                    Utils.teleportToPlaceInstance(placeId, chosen.id, {
+                        notifyText = "Found server! Teleporting...",
+                        notifyColor = Color3.fromRGB(50, 195, 75),
+                        delaySeconds = 0.5
+                    })
+                else Utils.notify("No suitable server found!", Color3.fromRGB(218, 38, 38)) end
+            else Utils.notify("No server data in list!", Color3.fromRGB(218, 38, 38)) end
+        else Utils.notify("Failed to query Roblox servers proxy!", Color3.fromRGB(218, 38, 38)) end
+    end)
+end
+
+Utils.teleportToRandom = function() Utils.serverHop("Asc") end
+Utils.teleportToLowestPop = function() Utils.serverHop("Asc") end
+Utils.teleportToHighestPop = function() Utils.serverHop("Desc") end
+
+Utils.runExternalScript = function(name, url, optionalPlaceId)
+    if optionalPlaceId and game.PlaceId ~= optionalPlaceId then Utils.notify("This script requires PlaceId " .. tostring(optionalPlaceId), Color3.fromRGB(218, 38, 38)); return end
+    Utils.notify("Loading script: " .. name .. "...", Color3.fromRGB(218, 170, 42))
+    task.spawn(function()
+        local ok, err = pcall(function() loadstring(game:HttpGet(url))() end)
+        if ok then Utils.notify("Loaded " .. name .. " successfully!", Color3.fromRGB(50, 195, 75))
+        else Utils.notify("Failed to load " .. name .. ": " .. tostring(err), Color3.fromRGB(218, 38, 38)) end
+    end)
+end
+
+Utils.removeOverhead = function(p)
+    local S = State.S
+    if S.OverheadPool and S.OverheadPool[p] then
+        pcall(function() S.OverheadPool[p]:Destroy() end)
+        S.OverheadPool[p] = nil
+    end
+    pcall(function()
+        if p and p.Character then
+            local head = p.Character:FindFirstChild("Head")
+            if head then
+                local tag = head:FindFirstChild("VoidOverheadTag")
+                if tag then tag:Destroy() end
+            end
+        end
+    end)
+end
+
+State.origDisplayDistTypes = State.origDisplayDistTypes or setmetatable({}, { __mode = "k" })
+
+Utils.syncRobloxNametagVisibility = function()
+    local S = State.S
+    local hideForNames = (S.ESPNames == true) and (S.ShowNamesHideRoblox ~= false)
+    local hideForOverheads = (S.OverheadInfo == true)
+    local hideAllOthers = (S.HideNametags == true)
+
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p ~= Services.LP and p.Character then
+            local hum = p.Character:FindFirstChildOfClass("Humanoid")
+            if hum then
+                local isTeammate = Services.LP and p.Team and Services.LP.Team and p.Team == Services.LP.Team
+                local teamBlockedOver = hideForOverheads and S.OverheadTeamCheck and isTeammate
+                local teamBlockedNames = hideForNames and S.ESPTeamCheck and isTeammate
+                local shouldHide = hideAllOthers
+                    or (hideForOverheads and not teamBlockedOver and hum.Health > 0)
+                    or (hideForNames and not teamBlockedNames)
+                pcall(function()
+                    if shouldHide then
+                        if State.origDisplayDistTypes[hum] == nil and hum.DisplayDistanceType ~= Enum.HumanoidDisplayDistanceType.None then
+                            State.origDisplayDistTypes[hum] = hum.DisplayDistanceType
+                        elseif State.origDisplayDistTypes[hum] == nil then
+                            State.origDisplayDistTypes[hum] = Enum.HumanoidDisplayDistanceType.Viewer
+                        end
+                        if hum.DisplayDistanceType ~= Enum.HumanoidDisplayDistanceType.None then
+                            hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+                        end
+                    elseif State.origDisplayDistTypes[hum] ~= nil then
+                        hum.DisplayDistanceType = State.origDisplayDistTypes[hum]
+                        State.origDisplayDistTypes[hum] = nil
+                    end
+                end)
+            end
+        end
+    end
+end
+
+Utils.createOverhead = function(p)
+    local S = State.S
+    if not S.OverheadInfo then return end
+    if not p or p == Services.LP then return end
+    local isTeammate = Services.LP and p.Team and Services.LP.Team and p.Team == Services.LP.Team
+    if S.OverheadTeamCheck and isTeammate then
+        Utils.removeOverhead(p)
+        return
+    end
+    local char = p.Character
+    if not char then return end
+    local head = char:FindFirstChild("Head")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not head or not hum or hum.Health <= 0 then
+        Utils.removeOverhead(p)
+        return
+    end
+
+    local maxDist = S.OverheadMaxDistance or 300
+    local myRef = Utils.getHRP() or (Services.LP and Services.LP.Character and Services.LP.Character:FindFirstChild("Head"))
+    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    local refPos = myRef and myRef.Position or (cam and cam.CFrame.Position)
+    local playerDist = refPos and (head.Position - refPos).Magnitude or 0
+    local withinRange = (playerDist <= maxDist)
+
+    local bill = head:FindFirstChild("VoidOverheadTag")
+    if not bill then
+        bill = Instance.new("BillboardGui")
+        bill.Name = "VoidOverheadTag"
+        bill.Size = UDim2.new(0, 140, 0, 36)
+        bill.StudsOffset = Vector3.new(0, 3, 0)
+        bill.AlwaysOnTop = true
+        bill.MaxDistance = math.huge
+        bill.Enabled = withinRange
+        bill.Adornee = head
+
+        local bg = Instance.new("Frame")
+        bg.Name = "BG"
+        bg.Size = UDim2.new(1, 0, 1, 0)
+        bg.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+        bg.BackgroundTransparency = 0.25
+        bg.BorderSizePixel = 0
+        bg.Parent = bill
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 4)
+        corner.Parent = bg
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Color3.fromRGB(45, 45, 52)
+        stroke.Thickness = 1
+        stroke.Parent = bg
+
+        local nameLbl = Instance.new("TextLabel")
+        nameLbl.Name = "NameLbl"
+        nameLbl.Size = UDim2.new(1, -8, 0, 16)
+        nameLbl.Position = UDim2.new(0, 4, 0, 2)
+        nameLbl.BackgroundTransparency = 1
+        nameLbl.Font = Enum.Font.GothamBold
+        nameLbl.TextSize = 10
+        nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+        nameLbl.TextXAlignment = Enum.TextXAlignment.Center
+        nameLbl.Text = p.DisplayName
+        nameLbl.Parent = bg
+
+        local barBg = Instance.new("Frame")
+        barBg.Name = "BarBG"
+        barBg.Size = UDim2.new(1, -8, 0, 4)
+        barBg.Position = UDim2.new(0, 4, 0, 18)
+        barBg.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
+        barBg.BorderSizePixel = 0
+        barBg.Parent = bg
+
+        local barCorner = Instance.new("UICorner")
+        barCorner.CornerRadius = UDim.new(0, 2)
+        barCorner.Parent = barBg
+
+        local barFill = Instance.new("Frame")
+        barFill.Name = "BarFill"
+        barFill.Size = UDim2.new(math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1), 0, 1, 0)
+        barFill.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
+        barFill.BorderSizePixel = 0
+        barFill.Parent = barBg
+
+        local fillCorner = Instance.new("UICorner")
+        fillCorner.CornerRadius = UDim.new(0, 2)
+        fillCorner.Parent = barFill
+
+        local subLbl = Instance.new("TextLabel")
+        subLbl.Name = "SubLbl"
+        subLbl.Size = UDim2.new(1, -8, 0, 12)
+        subLbl.Position = UDim2.new(0, 4, 0, 22)
+        subLbl.BackgroundTransparency = 1
+        subLbl.Font = Enum.Font.Gotham
+        subLbl.TextSize = 9
+        subLbl.TextColor3 = Color3.fromRGB(180, 180, 190)
+        subLbl.TextXAlignment = Enum.TextXAlignment.Center
+        subLbl.Text = string.format("%d HP | %d studs", math.floor(hum.Health), math.round(playerDist))
+        subLbl.Parent = bg
+
+        bill.Parent = head
+        S.OverheadPool[p] = bill
+    else
+        local now = tick()
+        local lastUp = bill:GetAttribute("LastUpdate") or 0
+        if (now - lastUp) >= 0.1 then
+            bill:SetAttribute("LastUpdate", now)
+            bill.MaxDistance = math.huge
+            bill.Enabled = withinRange
+            local bg = bill:FindFirstChild("BG")
+            if bg then
+                local barBg = bg:FindFirstChild("BarBG")
+                local barFill = barBg and barBg:FindFirstChild("BarFill")
+                local hpPct = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
+                if barFill then
+                    barFill.Size = UDim2.new(hpPct, 0, 1, 0)
+                    barFill.BackgroundColor3 = Color3.fromRGB(math.floor(255 * (1 - hpPct)), math.floor(255 * hpPct), 0)
+                end
+                local subLbl = bg:FindFirstChild("SubLbl")
+                if subLbl then
+                    subLbl.Text = string.format("%d HP | %d studs", math.floor(hum.Health), math.round(playerDist))
+                end
+            end
+        end
+    end
+end
+
+Utils.refreshOverheads = function()
+    local S = State.S
+    if not S.OverheadInfo then
+        if S.OverheadPool then
+            for p, bill in pairs(S.OverheadPool) do
+                pcall(function() bill:Destroy() end)
+            end
+            S.OverheadPool = {}
+        end
+        for _, p in ipairs(Services.Players:GetPlayers()) do
+            pcall(function()
+                if p.Character then
+                    local head = p.Character:FindFirstChild("Head")
+                    if head then
+                        local tag = head:FindFirstChild("VoidOverheadTag")
+                        if tag then tag:Destroy() end
+                    end
+                end
+            end)
+        end
+    else
+        for _, p in ipairs(Services.Players:GetPlayers()) do
+            if p ~= Services.LP then
+                Utils.createOverhead(p)
+            end
+        end
+    end
+    Utils.syncRobloxNametagVisibility()
+end
+
+Utils.updateFlyVelocity = function()
+    local S = State.S
+    local hrp = Utils.getHRP(); if not hrp then return end
+    local hum = Utils.getHum()
+    local bv = hrp:FindFirstChild("VoidFlyBV"); local bg = hrp:FindFirstChild("VoidFlyBG")
+    if not bv or not bg then return end
+    pcall(function() hrp.AssemblyAngularVelocity = Vector3.zero end)
+    local dir = Vector3.zero; local cf = Services.Camera.CFrame; local fwd = cf.LookVector; local right = cf.RightVector
+    if Services.UserInputService:IsKeyDown(Enum.KeyCode.W) then dir = dir + fwd end
+    if Services.UserInputService:IsKeyDown(Enum.KeyCode.S) then dir = dir - fwd end
+    if Services.UserInputService:IsKeyDown(Enum.KeyCode.A) then dir = dir - right end
+    if Services.UserInputService:IsKeyDown(Enum.KeyCode.D) then dir = dir + right end
+    if dir.Magnitude == 0 and hum and hum.MoveDirection.Magnitude > 0.05 then
+        local flatLook = Vector3.new(fwd.X, 0, fwd.Z)
+        local flatRight = Vector3.new(right.X, 0, right.Z)
+        if flatLook.Magnitude > 0.01 and flatRight.Magnitude > 0.01 then
+            dir = (fwd * hum.MoveDirection:Dot(flatLook.Unit)) + (right * hum.MoveDirection:Dot(flatRight.Unit))
+        end
+    end
+    if Services.UserInputService:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp then dir = dir + Vector3.new(0, 1, 0) end
+    if Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or State.mobileFlyDown then dir = dir - Vector3.new(0, 1, 0) end
+    bv.Velocity = (dir.Magnitude > 0) and (dir.Unit * S.FlySpeed) or Vector3.zero; bg.CFrame = cf
+end
+
+local flySession
+local function releaseFly()
+    local session = flySession
+    flySession = nil
+    if not session then return end
+    if session.velocity then session.velocity:Destroy() end
+    if session.gyro then session.gyro:Destroy() end
+    if session.hum.Parent and session.hum.PlatformStand and not State.S.FlyBypass and not State.S.AirSwim then
+        session.hum.PlatformStand = session.previous
+    end
+end
+Utils.registerCleanup("FlyMode", releaseFly)
+
+Utils.flyOn = function()
+    local wallHum, wallPrevious = State.wallHum, State.wallPrevious
+    if State.releaseWallRun then State.releaseWallRun() end
+    releaseFly()
+    local char = Utils.getChar(); local hrp = Utils.getHRP(); local hum = Utils.getHum()
+    if not char or not hrp or not hum then return end
+    flySession = {hum = hum, previous = hum.PlatformStand}
+    if wallHum == hum then flySession.previous = wallPrevious end
+    hum.PlatformStand = true
+    pcall(function() if hrp:FindFirstChild("VoidFlyBV") then hrp.VoidFlyBV:Destroy() end; if hrp:FindFirstChild("VoidFlyBG") then hrp.VoidFlyBG:Destroy() end end)
+    local bv = Instance.new("BodyVelocity"); flySession.velocity = bv; bv.Name = "VoidFlyBV"; bv.MaxForce = Vector3.new(9e9, 9e9, 9e9); bv.Velocity = Vector3.zero; bv.Parent = hrp
+    local bg = Instance.new("BodyGyro"); flySession.gyro = bg; bg.Name = "VoidFlyBG"; bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9); bg.D = 100; bg.Parent = hrp
+end
+
+Utils.flyOff = releaseFly
+
+local ghostSession
+
+-- Pair siblings by class, name and occurrence. Two hats may both contain a Handle.
+function Utils.linkAvatarParts(character, clone, links, skip)
+    local function pair(source, target)
+        local buckets = {}
+        for _, child in ipairs(target:GetChildren()) do
+            local key = child.ClassName .. "/" .. child.Name
+            local group = buckets[key] or {cursor = 1}
+            buckets[key] = group
+            group[#group+1] = child
+        end
+        for _, part in ipairs(source:GetChildren()) do
+            local group = buckets[part.ClassName .. "/" .. part.Name]
+            if group and part.Archivable ~= false then
+                local copy = group[group.cursor]
+                group.cursor += 1
+                if copy then
+                    if part:IsA("BasePart") and part ~= skip then
+                        links[part] = copy
+                        copy.LocalTransparencyModifier = 0
+                    end
+                    if part:IsA("Accessory") or part:IsA("Model") or part:IsA("Tool") or part:IsA("Folder") then
+                        pair(part, copy)
+                    end
+                end
+            end
+        end
+    end
+    pair(character, clone)
+end
+
+
+function Utils.setGhostOpacity(percent)
+    if not ghostSession then return end
+    local opacity = math.clamp(tonumber(percent) or 55, 10, 100) / 100
+    for part, original in pairs(ghostSession.surfaces) do
+        if part.Parent then part.Transparency = 1 - (1 - original) * opacity end
+    end
+end
+
+local function cancelGhost()
+    State.S.GhostMode = false
+    Utils.disableGhostMode(true)
+    local button = VH.UI and VH.UI.moduleButtons and VH.UI.moduleButtons["Ghost Mode"]
+    if button then button.SetActive(false) end
+end
+
+Utils.enableGhostMode = function()
+    if ghostSession then return end
+    local S = State.S
+    local myChar = Services.LP.Character
+    local myHRP = myChar and (myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Torso") or myChar.PrimaryPart)
+    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+    if not myHRP or not myHum or myHum.Health <= 0 then cancelGhost(); return end
+    local camera = Services.Workspace.CurrentCamera or Services.Camera
+    if not camera then cancelGhost(); return end
+    local session = {root = myHRP, anchored = myHRP.Anchored, surfaces = {}, subject = camera.CameraSubject}
+    ghostSession = session
+
+    S.GhostParkedCFrame = myHRP.CFrame
+
+    myHRP.Anchored = true
+    myHRP.AssemblyLinearVelocity = Vector3.zero
+    myHRP.AssemblyAngularVelocity = Vector3.zero
+
+    local ok = pcall(function()
+        local archivable = myChar.Archivable
+        myChar.Archivable = true
+        local cloned, ghost = pcall(function() return myChar:Clone() end)
+        myChar.Archivable = archivable
+        assert(cloned and ghost)
+        State.activeGhostModel = ghost
+        ghost.Name = "NexOs_GhostAvatar"
+
+        for _, desc in ipairs(ghost:GetDescendants()) do
+            if desc:IsA("LuaSourceContainer") or desc:IsA("Script") or desc:IsA("LocalScript") then
+                desc:Destroy()
+            elseif desc:IsA("BodyMover") or desc:IsA("Constraint") then
+                pcall(function() desc:Destroy() end)
+            elseif desc:IsA("BasePart") then
+                desc.Anchored = true
+                desc.CanCollide = false
+                desc.CanTouch = false
+                desc.CanQuery = false
+                desc.LocalTransparencyModifier = 0
+                desc.CastShadow = false
+                session.surfaces[desc] = desc.Transparency
+            elseif desc:IsA("Decal") then
+                session.surfaces[desc] = desc.Transparency
+            elseif desc:IsA("Humanoid") then
+                desc.PlatformStand = true
+                pcall(function() desc.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end)
+                pcall(function() desc.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff end)
+            end
+        end
+
+        local ghostHRP = ghost:FindFirstChild("HumanoidRootPart") or ghost.PrimaryPart or ghost:FindFirstChild("Torso")
+        local ghostHum = ghost:FindFirstChildOfClass("Humanoid")
+        assert(ghostHRP)
+        -- Cache the avatar links once. Accessories follow the same animated pose as their limbs.
+        local links = {}
+        Utils.linkAvatarParts(myChar, ghost, links, myHRP)
+        session.ghostRoot = ghostHRP
+        session.surfaces[ghostHRP] = nil
+        ghostHRP.Transparency = 1
+        Utils.setGhostOpacity(S.GhostOpacity)
+        ghost.Parent = Services.Workspace
+
+        if ghostHum then
+            camera.CameraSubject = ghostHum
+        elseif ghostHRP then
+            camera.CameraSubject = ghostHRP
+        end
+
+        local UIS = Services.UserInputService
+        State.ghostStepConn = Services.RunService.RenderStepped:Connect(function(dt)
+            if ghostSession ~= session then return end
+            if not S.GhostMode or not State.uiRunning or Services.Workspace.CurrentCamera ~= camera or not ghost.Parent or not ghostHRP.Parent
+                or Services.LP.Character ~= myChar or not myHRP.Parent or myHum.Health <= 0 then
+                cancelGhost()
+                return
+            end
+            for part, copy in pairs(links) do
+                if part.Parent and copy.Parent then
+                    copy.CFrame = ghostHRP.CFrame * myHRP.CFrame:ToObjectSpace(part.CFrame)
+                else
+                    links[part] = nil
+                end
+            end
+            if UIS:GetFocusedTextBox() or State.isBindingKey then return end
+            local camCF = camera.CFrame
+            local moveDir = Vector3.zero
+            if UIS:IsKeyDown(Enum.KeyCode.W) then moveDir = moveDir + camCF.LookVector end
+            if UIS:IsKeyDown(Enum.KeyCode.S) then moveDir = moveDir - camCF.LookVector end
+            if UIS:IsKeyDown(Enum.KeyCode.A) then moveDir = moveDir - camCF.RightVector end
+            if UIS:IsKeyDown(Enum.KeyCode.D) then moveDir = moveDir + camCF.RightVector end
+            if moveDir.Magnitude == 0 and myHum and myHum.MoveDirection.Magnitude > 0.05 then
+                local flatLook = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
+                local flatRight = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
+                if flatLook.Magnitude > 0.01 and flatRight.Magnitude > 0.01 then
+                    moveDir = (camCF.LookVector * myHum.MoveDirection:Dot(flatLook.Unit)) + (camCF.RightVector * myHum.MoveDirection:Dot(flatRight.Unit))
+                end
+            end
+            if UIS:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp then moveDir = moveDir + Vector3.new(0, 1, 0) end
+            if UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.LeftControl) or State.mobileFlyDown then moveDir = moveDir - Vector3.new(0, 1, 0) end
+
+            if moveDir.Magnitude > 0.01 then
+                local speed = (S.GhostSpeed or 60) * (State.mobileSprintHold and 1.8 or 1)
+                ghost:PivotTo(ghost:GetPivot() + moveDir.Unit * (speed * dt))
+            end
+        end)
+    end)
+
+    if not ok then
+        cancelGhost()
+        Utils.notify("Ghost avatar unavailable", Color3.fromRGB(218, 170, 42))
+        return
+    end
+    Utils.notify("Ghost Mode on", Color3.fromRGB(50, 195, 75))
+end
+
+Utils.disableGhostMode = function(cancelled)
+    local session = ghostSession
+    if not session then return end
+    ghostSession = nil
+    local S = State.S
+    local myHRP = session.root
+    if State.ghostStepConn then
+        pcall(function() State.ghostStepConn:Disconnect() end)
+        State.ghostStepConn = nil
+    end
+
+    local ghost = State.activeGhostModel
+    State.activeGhostModel = nil
+    local ghostEndCF = session.ghostRoot and session.ghostRoot.CFrame
+    if myHRP.Parent then myHRP.Anchored = session.anchored end
+    local camera = Services.Workspace.CurrentCamera or Services.Camera
+    if ghost and camera and camera.CameraSubject and camera.CameraSubject:IsDescendantOf(ghost) then
+        local subject = session.subject
+        if subject and subject.Parent then camera.CameraSubject = subject end
+    end
+    if ghost then ghost:Destroy() end
+    if not cancelled and myHRP.Parent and myHRP.Parent == Services.LP.Character then
+        if (S.GhostTeleportToEnd ~= false) and ghostEndCF then
+            myHRP.CFrame = ghostEndCF
+            myHRP.AssemblyLinearVelocity = Vector3.zero
+            myHRP.AssemblyAngularVelocity = Vector3.zero
+            Utils.notify("Ghost Mode OFF: Teleported to ghost location!", Color3.fromRGB(50, 195, 75))
+        elseif S.GhostParkedCFrame then
+            myHRP.CFrame = S.GhostParkedCFrame
+            myHRP.AssemblyLinearVelocity = Vector3.zero
+            myHRP.AssemblyAngularVelocity = Vector3.zero
+            Utils.notify("Ghost Mode OFF: Returned to origin", Color3.fromRGB(218, 170, 42))
+        else
+            Utils.notify("Ghost Mode OFF", Color3.fromRGB(218, 170, 42))
+        end
+    end
+    S.GhostParkedCFrame = nil
+end
+
+Utils.registerCleanup("GhostAvatar", function() Utils.disableGhostMode(true) end)
+
+local visRaycastParams = RaycastParams.new()
+visRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
+visRaycastParams.IgnoreWater = true
+
+Utils.isPartVisible = function(part, char)
+    if not part or not part.Parent then return false end
+    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    if not cam then return false end
+    local origin = cam.CFrame.Position
+    local destination = part.Position
+    local direction = destination - origin
+    if direction.Magnitude == 0 then return true end
+
+    local filterList = {}
+    if Services.LP and Services.LP.Character then
+        table.insert(filterList, Services.LP.Character)
+    end
+    if char then
+        table.insert(filterList, char)
+    end
+    visRaycastParams.FilterDescendantsInstances = filterList
+    local result = Services.Workspace:Raycast(origin, direction, visRaycastParams)
+    return result == nil
+end
+
+Utils.getAimbotTargetPart = function(char)
+    if not char then return nil end
+    local S = State.S
+    if S.AimbotPart == "Head" then return char:FindFirstChild("Head")
+    elseif S.AimbotPart == "Torso" then return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+    elseif S.AimbotPart == "Random" then
+        local parts = {}
+        local head = char:FindFirstChild("Head")
+        local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+        if head then table.insert(parts, head) end
+        if torso then table.insert(parts, torso) end
+        if #parts > 0 then return parts[math.random(1, #parts)] end
+    end
+    return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+end
+
+Utils.getAimbotTarget = function()
+    local S = State.S
+    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    if not cam then return nil end
+    local bestTarget = nil
+    local closestDist = S.AimbotFOV
+    local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+
+    for _, p in ipairs(Services.Players:GetPlayers()) do
+        if p == Services.LP then continue end
+        if S.AimbotTeamCheck and p.Team == Services.LP.Team then continue end
+        if S.AimbotIgnoreFriends and Utils.checkFriendship(p.UserId) then continue end
+        local char = p.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not char or not hum or hum.Health <= 0 then continue end
+        local part = Utils.getAimbotTargetPart(char)
+        if not part or not part.Parent then continue end
+        if S.AimbotVisibility and not Utils.isPartVisible(part, char) then continue end
+        local sp, onScreen = cam:WorldToViewportPoint(part.Position)
+        if not onScreen or sp.Z <= 0 then continue end
+        local dist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+        if dist < closestDist then
+            closestDist = dist
+            bestTarget = part
+        end
+    end
+    return bestTarget
+end
+
+Utils.getBoundingBox = function(char)
+    if not char then return nil end
+    local hrp = char.PrimaryPart or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
+    if not hrp then return nil end
+    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+    if not cam then return nil end
+    local hrPos = hrp.Position
+    local topSp, topOnScreen = cam:WorldToViewportPoint(hrPos + Vector3.new(0, 3, 0))
+    if topSp.Z <= 0 then return nil end
+    local botSp, botOnScreen = cam:WorldToViewportPoint(hrPos - Vector3.new(0, 3.5, 0))
+    local height = math.abs(topSp.Y - botSp.Y)
+    local width = height * 0.6
+    return { Vector2.new(topSp.X - width/2, topSp.Y), Vector2.new(topSp.X + width/2, botSp.Y) }
+end
+
+local function syncIdleQuality(S)
+    if setfpscap then
+        if S.No3DRenderCapFPS then
+            if State.previousFPSCap == nil and getfpscap then
+                local ok, cap = pcall(getfpscap)
+                if ok and type(cap) == "number" then State.previousFPSCap = cap end
+            end
+            if State.previousFPSCap ~= nil then
+                pcall(setfpscap, S.No3DRenderTargetFPS or 15)
+            end
+        elseif State.previousFPSCap ~= nil then
+            if pcall(setfpscap, State.previousFPSCap) then State.previousFPSCap = nil end
+        end
+    end
+    pcall(function()
+        if S.No3DRenderReduceQuality then
+            if State.previousQualityLevel == nil then State.previousQualityLevel = settings().Rendering.QualityLevel end
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+        elseif State.previousQualityLevel ~= nil then
+            settings().Rendering.QualityLevel = State.previousQualityLevel
+            State.previousQualityLevel = nil
+        end
+    end)
+end
+Utils.syncIdleQuality = syncIdleQuality
+
+Utils.toggleNo3DRenderCover = function(enable)
+    local S = State.S
+    local CoreGui = Services.CoreGui or Services.LP:WaitForChild("PlayerGui")
+
+    if not enable then
+        pcall(function() Services.RunService:Set3dRenderingEnabled(true) end)
+
+        syncIdleQuality({})
+
+        if State.previousGlobalShadows ~= nil then
+            pcall(function() Services.Lighting.GlobalShadows = State.previousGlobalShadows end)
+            State.previousGlobalShadows = nil
+        end
+
+        if State.disabledLightingFX then
+            for fx, wasEnabled in pairs(State.disabledLightingFX) do
+                pcall(function() if fx and fx.Parent then fx.Enabled = wasEnabled end end)
+            end
+            State.disabledLightingFX = nil
+        end
+
+        if State.previousTerrainWater then
+            local terrain = Services.Workspace:FindFirstChildOfClass("Terrain") or Services.Workspace.Terrain
+            if terrain then
+                pcall(function()
+                    terrain.WaterWaveSize = State.previousTerrainWater.WaveSize or 0.15
+                    terrain.WaterWaveSpeed = State.previousTerrainWater.WaveSpeed or 10
+                    terrain.WaterReflectance = State.previousTerrainWater.Reflectance or 1
+                end)
+            end
+            State.previousTerrainWater = nil
+        end
+
+        if State.no3DCoverGui then
+            pcall(function() State.no3DCoverGui:Destroy() end)
+            State.no3DCoverGui = nil
+        end
+        State.no3DStatsRunning = false
+        if S.GraphicsReducer and State.uiRunning then Utils.toggleGraphicsReducer(true) end
+        return
+    end
+
+    pcall(function() Services.RunService:Set3dRenderingEnabled(false) end)
+
+    syncIdleQuality(S)
+
+    pcall(function()
+        if State.previousGlobalShadows == nil then
+            State.previousGlobalShadows = Services.Lighting.GlobalShadows
+        end
+        Services.Lighting.GlobalShadows = false
+
+        State.disabledLightingFX = State.disabledLightingFX or {}
+        for _, fx in ipairs(Services.Lighting:GetChildren()) do
+            if fx:IsA("PostEffect") then
+                if State.disabledLightingFX[fx] == nil then State.disabledLightingFX[fx] = fx.Enabled end
+                fx.Enabled = false
+            end
+        end
+
+        local terrain = Services.Workspace:FindFirstChildOfClass("Terrain") or Services.Workspace.Terrain
+        if terrain and not State.previousTerrainWater then
+            State.previousTerrainWater = {
+                WaveSize = terrain.WaterWaveSize,
+                WaveSpeed = terrain.WaterWaveSpeed,
+                Reflectance = terrain.WaterReflectance
+            }
+            terrain.WaterWaveSize = 0
+            terrain.WaterWaveSpeed = 0
+            terrain.WaterReflectance = 0
+        end
+    end)
+
+    if State.no3DCoverGui then
+        pcall(function() State.no3DCoverGui:Destroy() end)
+        State.no3DCoverGui = nil
+    end
+
+    if S.No3DRenderDisableCover then
+        return
+    end
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "VoidNo3DCoverGui"
+    gui.DisplayOrder = -100
+    gui.IgnoreGuiInset = true
+    gui.ResetOnSpawn = false
+
+    local bgFrame = Instance.new("Frame")
+    bgFrame.Name = "BlackBackground"
+    bgFrame.Size = UDim2.new(1, 0, 1, 0)
+    bgFrame.Position = UDim2.new(0, 0, 0, 0)
+    bgFrame.BackgroundColor3 = Color3.fromRGB(8, 8, 12)
+    bgFrame.BackgroundTransparency = 0
+    bgFrame.BorderSizePixel = 0
+    bgFrame.Parent = gui
+
+    local rawAssetId = (S.No3DRenderCustomCover and S.No3DRenderCustomCover ~= "") and S.No3DRenderCustomCover or "6723684726"
+    local assetId = rawAssetId:match("%d+") or "6723684726"
+    local imgLabel = Instance.new("ImageLabel")
+    imgLabel.Name = "CoverImage"
+    imgLabel.Size = UDim2.new(1, 0, 1, 0)
+    imgLabel.Position = UDim2.new(0, 0, 0, 0)
+    imgLabel.BackgroundTransparency = 1
+    imgLabel.Image = "rbxassetid://" .. assetId
+    imgLabel.ScaleType = Enum.ScaleType.Fit
+    imgLabel.Parent = bgFrame
+
+    local statusLabel = Instance.new("TextLabel")
+    statusLabel.Name = "StatusText"
+    statusLabel.Size = UDim2.new(1, 0, 0, 30)
+    statusLabel.Position = UDim2.new(0, 0, 1, -40)
+    statusLabel.BackgroundTransparency = 1
+    statusLabel.Font = Enum.Font.GothamBold
+    statusLabel.TextSize = 13
+    statusLabel.TextColor3 = Color3.fromRGB(150, 150, 160)
+    statusLabel.Text = "3D Rendering Paused (No 3D Rendering)"
+    statusLabel.Parent = bgFrame
+
+    pcall(function()
+        if gethui then
+            gui.Parent = gethui()
+        elseif syn and syn.protect_gui then
+            syn.protect_gui(gui)
+            gui.Parent = CoreGui
+        else
+            gui.Parent = CoreGui
+        end
+    end)
+
+    State.no3DCoverGui = gui
+    State.no3DStatsRunning = true
+
+    task.spawn(function()
+        local startTime = os.time()
+        while State.no3DStatsRunning and State.no3DCoverGui == gui and S.No3DRender do
+            task.wait(1)
+            if State.no3DCoverGui ~= gui or not gui.Parent then break end
+            pcall(function()
+                if not statusLabel or not statusLabel.Parent then return end
+                local elapsed = os.time() - startTime
+                local mins = math.floor(elapsed / 60)
+                local secs = elapsed % 60
+                local mem = 0
+                if Services.Stats and Services.Stats.GetTotalMemoryUsageMb then
+                    mem = math.floor(Services.Stats:GetTotalMemoryUsageMb())
+                end
+                local cap = S.No3DRenderCapFPS and State.previousFPSCap ~= nil and tostring(S.No3DRenderTargetFPS or 15) or "Off"
+                statusLabel.Text = string.format("3D paused   /   %s FPS cap   /   %d MB   /   %02d:%02d", cap, mem, mins, secs)
+            end)
+        end
+    end)
+end
+
+VH.Utils = Utils
+return Utils

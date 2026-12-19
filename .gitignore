@@ -1,0 +1,6 @@
+*.log
+NexOs_Cache/
+NexOs_Assets/*.tmp
+nexos_checkpoints.json
+nexos_tp_session.json
+nexos_tp_sessions.json

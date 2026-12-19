@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#09090b" />
+    <meta name="description" content="Documentación de NexOs: descripción, estructura del proyecto y guía de desarrollo responsable." />
+    <title>Documentación — NexOs v1.0</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://nexosroblox.vercel.app/documentation" />
+    <meta property="og:title" content="Documentación — NexOs v1.0" />
+    <meta property="og:description" content="Conoce NexOs, su estructura y las áreas funcionales del proyecto." />
+    <meta property="og:image" content="https://nexosroblox.vercel.app/NexOs_Assets/nexos_logo.png" />
+    <meta property="og:image:alt" content="Logo de NexOs" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Documentación — NexOs v1.0" />
+    <meta name="twitter:description" content="Conoce NexOs, su estructura y las áreas funcionales del proyecto." />
+    <meta name="twitter:image" content="https://nexosroblox.vercel.app/NexOs_Assets/nexos_logo.png" />
+    <link rel="icon" type="image/png" href="NexOs_Assets/logo_web.png" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="documentation.css" />
+    <link rel="stylesheet" href="glass.css" />
+  </head>
+  <body>
+    <div class="ambient ambient-one"></div>
+    <div class="ambient ambient-two"></div>
+
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="NexOs inicio">
+        <img src="NexOs_Assets/nexos_logo.png" alt="" />
+        <span>NEXOS</span>
+        <b>v1.0</b>
+      </a>
+      <nav class="nav-links" id="navLinks" aria-label="Navegación principal">
+        <a href="/">Inicio</a>
+        <a href="#intro" class="active">Documentación</a>
+        <a href="#architecture">Arquitectura</a>
+        <a href="#categories">Categorías</a>
+        <a href="#development">Desarrollo</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="nav-cta" href="/#modules">Explorar módulos <span>→</span></a>
+        <button class="menu-button" id="menuButton" aria-label="Abrir menú" aria-expanded="false">
+          <span></span><span></span>
+        </button>
+      </div>
+    </header>
+
+    <main class="documentation-page">
+      <section class="docs-hero" id="intro">
+        <div class="docs-hero-copy">
+          <div class="eyebrow"><span class="status-dot"></span> NEXOS / DOCUMENTACIÓN</div>
+          <h1>Conoce el proyecto.<br /><span>Entiende cada pieza.</span></h1>
+          <p>Una guía de NexOs v1.0: qué contiene el repositorio, cómo se organiza y dónde empezar a leer el código.</p>
+          <div class="docs-hero-links">
+            <a class="primary-button" href="#architecture">Leer la guía <span>↓</span></a>
+            <a class="secondary-button" href="https://nexosdocumentation.vercel.app/" target="_blank" rel="noreferrer">Documentación publicada ↗</a>
+          </div>
+        </div>
+        <div class="docs-hero-card">
+          <div class="hero-card-top"><span>PROJECT SNAPSHOT</span><i>● LIVE</i></div>
+          <div class="snapshot-row"><b>129</b><span>entradas registradas en init.lua</span></div>
+          <div class="snapshot-row"><b>6</b><span>categorías principales</span></div>
+          <div class="snapshot-row"><b>Lua</b><span>lenguaje del proyecto</span></div>
+          <div class="snapshot-foot"><span>CORE</span><span>MODULES</span><span>ASSETS</span></div>
+        </div>
+      </section>
+
+      <div class="docs-layout">
+        <aside class="docs-sidebar">
+          <div class="docs-sidebar-label">EN ESTA PÁGINA</div>
+          <a class="current" href="#intro">Introducción</a>
+          <a href="#about">¿Qué es NexOs?</a>
+          <a href="#architecture">Arquitectura</a>
+          <a href="#categories">Categorías</a>
+          <a href="#development">Desarrollo local</a>
+          <a href="#resources">Recursos</a>
+          <div class="sidebar-note"><span>!</span><p>Lee y prueba el código solo en experiencias propias o entornos donde tengas autorización.</p></div>
+        </aside>
+
+        <div class="docs-article">
+          <section class="doc-section" id="about">
+            <div class="doc-kicker">01 / INTRODUCCIÓN</div>
+            <h2>¿Qué es NexOs?</h2>
+            <p>NexOs es un proyecto de utilidades cliente escrito en Roblox Lua. El repositorio reúne un núcleo compartido, una interfaz y un conjunto de módulos organizados por áreas funcionales. El README del proyecto lo presenta como un hub modular con más de 100 módulos.</p>
+            <p>Esta página describe la estructura y ayuda a orientarse en el código. No sustituye las reglas de Roblox ni las de cada experiencia: trabaja únicamente en proyectos propios, lugares privados o entornos con autorización explícita.</p>
+            <div class="info-callout"><span>i</span><p><b>Estado de la documentación:</b> el README indica que las actualizaciones del sitio oficial están pausadas temporalmente. Esta guía local resume la información disponible en el repositorio.</p></div>
+          </section>
+
+          <section class="doc-section" id="architecture">
+            <div class="doc-kicker">02 / ESTRUCTURA DEL REPOSITORIO</div>
+            <h2>Arquitectura del proyecto</h2>
+            <p>El punto de entrada inicializa componentes del core y después registra los módulos. Core mantiene servicios compartidos, estado, utilidades, configuración, localización, registro, limpieza y UI.</p>
+            <div class="file-tree">
+              <div class="file-tree-header"><span>ESTRUCTURA</span><span>NexOs/</span></div>
+              <pre><code><span class="tree-dir">NexOs/</span>
+├── <span class="tree-dir">Core/</span>
+│   ├── Services.lua       <span class="tree-comment"># servicios compartidos</span>
+│   ├── State.lua          <span class="tree-comment"># estado y runtime</span>
+│   ├── Utils.lua          <span class="tree-comment"># utilidades comunes</span>
+│   ├── Config.lua         <span class="tree-comment"># persistencia de configuración</span>
+│   ├── Localization.lua   <span class="tree-comment"># textos localizados</span>
+│   ├── Logger.lua         <span class="tree-comment"># registro y diagnóstico</span>
+│   ├── Cleanup.lua        <span class="tree-comment"># limpieza de recursos</span>
+│   ├── Runtime.lua        <span class="tree-comment"># ciclos de ejecución</span>
+│   └── UI.lua             <span class="tree-comment"># interfaz del hub</span>
+├── <span class="tree-dir">Modules/</span>
+│   ├── Combat/
+│   ├── Player/
+│   ├── Movement/
+│   ├── Render/
+│   ├── World/
+│   └── Misc/
+├── <span class="tree-dir">CompatibleScripts/</span>
+├── <span class="tree-dir">NexOs_Assets/</span>
+├── dev_loader.lua
+├── github_loader.lua
+└── init.lua</code></pre>
+            </div>
+            <div class="responsibility-grid">
+              <article><span>CORE</span><h3>Servicios y estado</h3><p>Centraliza dependencias y estado compartido para que los módulos usen una base común.</p></article>
+              <article><span>CONFIG</span><h3>Datos locales</h3><p>Config.lua gestiona preferencias y datos persistentes cuando el entorno permite operaciones de archivo.</p></article>
+              <article><span>UI</span><h3>Interfaz</h3><p>UI.lua reúne componentes visuales, categorías y controles de configuración.</p></article>
+              <article><span>INIT</span><h3>Inicialización</h3><p>init.lua prepara el entorno y enumera los módulos del proyecto.</p></article>
+            </div>
+          </section>
+
+          <section class="doc-section" id="categories">
+            <div class="doc-kicker">03 / ÁREAS FUNCIONALES</div>
+            <h2>Seis categorías</h2>
+            <p>Los directorios agrupan el código por área. Los nombres describen la organización del repositorio, no garantizan compatibilidad ni funcionamiento en una experiencia concreta.</p>
+            <div class="category-doc-grid">
+              <article><span class="category-symbol">⌖</span><div><h3>Combat</h3><p>Módulos relacionados con mecánicas de interacción y combate.</p></div></article>
+              <article><span class="category-symbol">◎</span><div><h3>Player</h3><p>Funciones asociadas al personaje, su estado y controles.</p></div></article>
+              <article><span class="category-symbol">↗</span><div><h3>Movement</h3><p>Comportamientos y parámetros de movimiento.</p></div></article>
+              <article><span class="category-symbol">◉</span><div><h3>Render</h3><p>Visualización, presentación y ajustes gráficos.</p></div></article>
+              <article><span class="category-symbol">◇</span><div><h3>World</h3><p>Interacciones con elementos y estado del entorno.</p></div></article>
+              <article><span class="category-symbol">≡</span><div><h3>Misc</h3><p>Herramientas auxiliares, diagnóstico y opciones generales.</p></div></article>
+            </div>
+            <a class="inline-link" href="/#modules">Abrir el catálogo de módulos <span>→</span></a>
+          </section>
+
+          <section class="doc-section" id="development">
+            <div class="doc-kicker">04 / DESARROLLO</div>
+            <h2>Explorar el código localmente</h2>
+            <p>El README describe un flujo de desarrollo local basado en un entorno Roblox compatible con operaciones de archivos. Para mantener esta guía segura y compatible con las reglas de la plataforma, aquí nos limitamos a la inspección y preparación del código; no incluimos instrucciones para inyectarlo o ejecutarlo en experiencias de terceros.</p>
+            <div class="step-list">
+              <article><span>01</span><div><h3>Revisa el punto de entrada</h3><p>Empieza por <code>init.lua</code> para entender la secuencia de inicialización y el registro de módulos.</p></div></article>
+              <article><span>02</span><div><h3>Lee el core antes que los módulos</h3><p>Consulta Services, State, Config, Logger y Cleanup para conocer las convenciones del proyecto.</p></div></article>
+              <article><span>03</span><div><h3>Prueba en un entorno autorizado</h3><p>Usa Roblox Studio y una experiencia propia o un entorno privado preparado para pruebas.</p></div></article>
+              <article><span>04</span><div><h3>Documenta los cambios</h3><p>Describe requisitos, límites conocidos y resultados reproducibles al modificar el código.</p></div></article>
+            </div>
+            <div class="warning-callout"><b>Uso responsable</b><p>El README contiene referencias a loaders y ejecutores externos. Esta documentación no replica instrucciones de ejecución, inyección ni evasión. Respeta los términos de Roblox y las reglas de cada experiencia.</p></div>
+          </section>
+
+          <section class="doc-section resources-section" id="resources">
+            <div class="doc-kicker">05 / ENLACES Y REFERENCIAS</div>
+            <h2>Recursos del README</h2>
+            <p>El repositorio señala estos recursos externos. El sitio oficial puede contener información más reciente; las actualizaciones se indican como pausadas en el README.</p>
+            <div class="resource-list">
+              <a href="https://nexosdocumentation.vercel.app/" target="_blank" rel="noreferrer"><span class="resource-icon">↗</span><span><b>Documentación oficial</b><small>nexosdocumentation.vercel.app</small></span><span class="resource-arrow">↗</span></a>
+              <a href="https://github.com/Nexusstudios-s/NEX-main" target="_blank" rel="noreferrer"><span class="resource-icon">⌘</span><span><b>Repositorio del proyecto</b><small>README, core y módulos</small></span><span class="resource-arrow">↗</span></a>
+            </div>
+            <div class="info-callout"><span>i</span><p>El README también enlaza una referencia de API para un módulo de combate. No la reproducimos aquí; revisa siempre que cualquier documentación externa sea legítima, esté actualizada y su uso esté autorizado.</p></div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <footer class="documentation-footer">
+      <a class="brand" href="/"><img src="NexOs_Assets/nexos_logo.png" alt="" /><span>NEXOS</span><b>v1.0</b></a>
+      <p>Documentación del repositorio · úsalo de forma responsable.</p>
+      <div><a href="/">Inicio</a><a href="#intro">Volver arriba ↑</a></div>
+    </footer>
+    <script src="documentation.js"></script>
+      <script src="fx.js" defer></script>
+  </body>
+</html>

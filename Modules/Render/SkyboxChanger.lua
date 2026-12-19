@@ -1,0 +1,422 @@
+local VH = _G.VoidHub
+local Services = VH.Services
+local State = VH.State
+local S = State.S
+local Utils = VH.Utils
+local UI = VH.UI
+
+local Lighting = Services.Lighting
+local HttpService = Services.HttpService
+local registerModule = UI.registerModule
+local saveConfig = VH.Config.saveConfig
+local notify = Utils.notify
+
+local requestFunc = (syn and syn.request) or (http and http.request) or http_request or request
+local getCustomAsset = getcustomasset or getsynasset
+
+local activeLoop = nil
+local ownedSky, version = nil, 0
+local originals = {}
+local function install(sky)
+    for _, item in ipairs(Lighting:GetChildren()) do
+        if item:IsA("Sky") and item ~= sky then
+            table.insert(originals, item)
+            item.Parent = nil
+        end
+    end
+    sky.Parent = Lighting
+end
+
+local function cleanupSky()
+    version = version + 1
+    if activeLoop then
+        pcall(function() task.cancel(activeLoop) end)
+        activeLoop = nil
+    end
+    if ownedSky then ownedSky:Destroy(); ownedSky = nil end
+    for _, item in ipairs(originals) do
+        if not item.Parent then pcall(function() item.Parent = Lighting end) end
+    end
+    table.clear(originals)
+end
+Utils.registerCleanup("SkyboxChanger", cleanupSky)
+
+-- Local gradient textures. Side faces share a horizon and match the polar caps.
+local skies = {
+    sunset = {
+        side = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08\x00\x00\x00\x80\x08\x02\x00\x00\x00\xb9\x8e\xbf\x69\x00\x00\x02\x48\x49\x44\x41\x54\x78\xda\x6d\xc2\x0d\x4f\xcc\x01\x00\xc7\xf1\xef\x7b\x41\x1e\x52\x44\x44\x49\x94\x12\x4d\x93\x65\x9a\x56\x4a\xe9\xf1\xea\xea\xea\xea\xaa\xbb\xae\xfa\x3f\xdc\xb2\x2c\x9a\xa6\x69\x9a\x56\x24\x11\xb5\x26\x5a\xd1\x3c\xad\x61\x0d\xf3\xb0\x86\x35\xac\x35\xac\x61\xcd\xc3\xb0\xe6\x0d\xfc\x3e\xfb\x10\xbc\x2c\x43\x26\x74\x79\xa6\x4c\xd8\x8a\x23\x32\xe1\x41\x59\x32\x11\x41\xd9\x32\x91\x2b\x8f\xca\x44\xaf\xca\x91\xd9\xb1\x3a\x57\x26\x6e\xcd\x31\x99\x84\xe0\x3c\x99\x3d\x6b\xf3\x65\x92\x42\x0a\x64\x92\x43\x0a\x65\x52\x42\x8b\x64\x52\xd7\x15\xcb\x1c\x5a\xef\x90\x39\x1c\x56\x22\x93\xb1\xa1\x54\x26\x6b\xa3\x53\x26\x27\xbc\x4c\x26\x2f\xbc\x5c\xa6\x70\x93\x4b\xc6\xb1\xb9\x42\xc6\x19\x51\x29\xe3\xda\xe2\x96\x71\x6f\xad\x92\xf1\x44\x56\xcb\xd4\x45\x79\x64\xea\xa3\x6a\x64\x1a\xb7\xd5\xca\x98\xd1\x75\x32\x81\xed\x5e\x99\xe6\x18\x9f\x4c\xcb\x8e\x7a\x99\xd6\x9d\x7e\x99\xb6\xd8\x06\x99\xf6\xd8\x46\x99\x8e\xb8\x26\x99\xce\x5d\x86\x4c\x57\xbc\x29\xd3\x9d\x60\xc9\xf4\xee\xb6\x65\xfa\x12\x03\x32\xfd\x7b\x03\x32\x03\xfb\x02\x32\x57\xf7\x07\x64\xae\x1f\x08\xc8\x0c\x1f\x0c\xc8\x8c\xa4\xd9\x32\x37\xd2\x6d\x99\x9b\x99\xb6\xcc\x58\xb6\x2d\x33\x9e\x6b\xcb\xdc\xce\xb3\x65\x26\x0b\x6d\x99\xbb\x0e\x5b\xe6\xbe\xd3\x96\x79\xe8\xb2\x65\xa6\xdc\xb6\xcc\x23\x8f\x25\xf3\xa4\xd6\x92\x99\xf6\x59\x32\x4f\x1b\x2c\x99\xe7\x86\x25\xf3\xd2\xb6\x64\x5e\x37\x5b\x32\x33\x2d\x96\xcc\x9b\x56\x4b\xe6\xdd\x29\x4b\x66\xf6\xb4\x29\xf3\xfe\x8c\x29\xf3\xf1\xac\x29\x33\x77\xce\x94\x99\x3f\x6f\xca\x7c\xea\x31\x65\xbe\x5c\x30\x65\x16\x2e\x99\x32\x5f\x07\x4c\x99\xef\x83\xa6\xcc\xe2\x90\x29\xf3\x63\xc4\x90\xf9\x35\x6a\xc8\xfc\xb9\x65\xc8\xfc\x1b\x37\x64\x96\xee\x18\x32\x4b\x93\x86\xcc\xdf\x89\x26\x99\xdf\x63\x8d\x32\x3f\x47\x1b\x65\x16\x47\x1a\x64\xbe\x0d\xf9\x65\x16\x06\xfd\x32\x9f\x2f\xd7\xcb\xcc\xf7\xf9\x64\xe6\x7a\x7d\x32\x1f\xba\xbd\x32\xb3\x5d\x5e\x99\xb7\x9d\x75\x32\x33\x1d\xb5\x32\xaf\xda\x6b\x65\x5e\xb4\xd5\xc8\x3c\x6b\xf5\xc8\x4c\xb7\x78\x64\x1e\x37\x57\xcb\x4c\xd9\x55\x32\x0f\x8c\x2a\x99\x7b\x7e\xb7\xcc\xa4\xb7\x52\x66\xa2\xa6\x52\x66\xac\xaa\x42\x66\xb4\xc2\x25\x33\x52\xe6\x92\x19\x2e\x29\x97\xb9\x56\x54\x26\x73\x25\xbf\x4c\xa6\x3f\xd7\x29\x73\x31\xbb\x54\xa6\x27\xb3\x54\xa6\x3b\xbd\x44\xa6\x2b\xcd\x21\xd3\x99\xea\x90\xe9\x48\x29\x96\x69\x4f\x2e\x92\x69\x4b\x2a\x92\x39\x99\x58\x28\x73\x22\xbe\x40\xe6\x78\x6c\x81\x4c\x20\x26\x5f\xfe\x0f\xab\x20\x2e\x3b\x04\x79\x01\x10\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
+        up = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08\x00\x00\x00\x80\x08\x02\x00\x00\x00\xb9\x8e\xbf\x69\x00\x00\x00\x28\x49\x44\x41\x54\x78\xda\xed\xc9\x21\x11\x00\x00\x08\x04\xb0\xef\x82\x24\x13\xfd\x6b\x50\x00\x89\xdc\xdd\xdc\xd2\x35\xa7\x08\x21\x84\x10\x42\x08\x21\xc4\x6f\x2c\x3e\xfd\xac\x1f\x71\xe6\x8a\xb1\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
+        dn = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08\x00\x00\x00\x80\x08\x02\x00\x00\x00\xb9\x8e\xbf\x69\x00\x00\x00\x28\x49\x44\x41\x54\x78\xda\xed\xc9\x31\x0d\x00\x00\x08\x03\xb0\x39\x43\x0e\x52\xb0\x8d\x01\x4e\xce\x26\xfd\x9a\xa9\x3e\x45\x08\x21\x84\x10\x42\x08\x21\x7e\x63\x01\x45\x89\xb4\x3d\xdc\xc2\xf8\x5a\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
+    },
+    polar = {
+        side = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08\x00\x00\x00\x80\x08\x02\x00\x00\x00\xb9\x8e\xbf\x69\x00\x00\x02\x53\x49\x44\x41\x54\x78\xda\x6d\xc2\x69\x2f\x10\x00\x00\xc7\xe1\xff\x1b\xf7\x7d\x24\x93\x4a\x87\x4c\xe4\x48\x92\x4c\x92\x0e\x99\x24\x29\x37\x39\x42\xae\x50\x28\x47\x26\x45\xa7\xa1\xd0\x24\x46\x46\x66\x0c\x65\x4a\xd2\x8c\x8c\x99\x56\x9b\x17\xb6\x5a\xab\xcd\x0b\x5b\x7d\x88\xbe\xc0\xef\xd9\x23\x03\x4b\x4f\x2c\x03\x6b\x2f\x2c\x43\x5b\x1f\x2c\x43\xfb\x83\x58\x86\x0e\xfe\x58\x46\x8e\x01\x58\x46\x4e\x81\x58\x46\xce\x41\x58\xc6\x3b\x82\xb1\x8c\x5d\x42\xb0\x4c\xf6\x84\x62\x99\xb8\x86\x61\x99\xb8\x9d\xc6\x32\x75\x0f\xc7\x32\xf5\x88\xc0\x32\x3d\x10\x89\x65\xe6\x1d\x85\x65\xe6\x1b\x8d\x65\xe6\x17\x83\x65\xee\x1f\x8b\x65\x1e\x10\x87\x65\x1e\x98\x80\x65\x11\x94\x84\x65\x11\x9c\x82\x65\x19\x92\x86\x65\x19\x9a\x8e\x65\x19\x96\x89\x65\x75\xea\x2a\x96\x55\x78\x2e\x96\x55\x44\x1e\x96\x75\x64\x01\x96\x75\x54\x11\x96\x75\x74\x31\x96\x4d\x4c\x29\x96\x4d\xec\x4d\x2c\x9b\xcb\xe5\x58\xb6\xf1\xb7\xb1\x6c\x13\xab\xb0\x6c\x93\x6b\xb0\xec\x52\x6b\xb1\xec\xae\xd4\x61\xd9\x67\xd4\x63\xd9\x67\xdd\xc7\x72\xc8\x69\xc4\x72\xcc\x7b\x88\xb5\xad\xe8\x31\xd6\xf6\x92\x27\x58\x2e\x37\x9b\xb0\x76\x57\x34\x63\xb9\x56\xb6\x60\xb9\xdd\x79\x86\xb5\xbf\xae\x0d\xcb\xf3\x5e\x3b\x96\x77\xe3\x0b\x2c\xdf\x47\x9d\x58\x87\x9a\xba\xb0\x0e\xb7\xbc\xc2\x0a\x7c\xde\x83\x15\xd4\xd1\x8b\x75\xec\x65\x1f\xd6\xf1\xee\x7e\xac\xb0\xde\x01\xac\x53\xfd\x83\x58\xe1\x83\x43\x58\x11\xc3\xc3\x58\xe7\x46\x47\xb0\xce\x8f\x8f\x62\xc5\xbc\x1b\xc3\x8a\x9d\x9a\xc0\x8a\xfb\xf8\x16\x2b\x61\x76\x12\x2b\x79\x6e\x0a\x2b\x75\xe1\x3d\x56\xfa\xd2\x34\x56\xe6\xca\x0c\x56\xf6\xd7\x59\xac\xdc\xef\x9f\xb1\xf2\xd7\xe6\xb0\x0a\xd7\xe7\xb1\x8a\x7f\x2c\x60\x95\xfe\x5a\xc4\x2a\xfb\xb3\x84\x55\xb1\xb1\x8c\x55\xb9\xb9\x82\x55\xfd\x77\x15\xab\xe6\xdf\x2a\x56\xd5\xe6\x0a\xd6\xad\x8d\x25\xac\xf2\xdf\x8b\x58\x37\x7e\xce\x63\x95\xac\xcf\x61\x15\xad\xcd\x62\x15\x7c\x9b\xc1\xba\xb6\x3a\x8d\x95\xb3\x3c\x85\x95\xf5\x65\x12\x2b\x63\x6e\x02\x2b\xed\xd3\x18\x56\xca\x87\x11\xac\xc4\xc9\x61\xac\xf8\xf1\x37\x58\x97\x46\x06\xb0\x2e\x0e\xbd\xc6\xba\x30\xd0\x8b\x15\xd5\xd7\x83\x15\xd9\xdd\x85\x75\xb6\xb3\x13\xeb\x4c\x7b\x07\xd6\xc9\xd6\x36\xac\x13\x4d\xad\x58\x21\x8f\x9a\xb1\x82\x1b\x9e\x62\x1d\xbd\xfb\x18\xeb\x48\xed\x03\x2c\xff\xaa\x06\x2c\xbf\x8a\x7a\x2c\x9f\x1b\x75\x58\x5e\xd7\x6b\xb1\x3c\xf2\xab\xb1\xdc\x73\x2a\xb1\xf6\x65\x56\x60\xed\x4d\x2b\xc3\xda\x95\x54\x8a\xb5\x33\xbe\x18\xcb\x39\xb6\x10\xcb\x29\x3a\x1f\x6b\x6b\x64\x2e\xd6\x96\xf0\x6c\xfc\x1f\x26\xc8\xf0\xe5\xd1\xf8\x53\xaf\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
+        up = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08\x00\x00\x00\x80\x08\x02\x00\x00\x00\xb9\x8e\xbf\x69\x00\x00\x00\x28\x49\x44\x41\x54\x78\xda\xed\xc9\x21\x11\x00\x00\x08\x04\xb0\x37\x58\x92\xd0\x3f\x1f\x05\x90\xc8\xdd\xcd\x2d\xd5\x73\x8a\x10\x42\x08\x21\x84\x10\x42\xfc\xc6\x02\xcc\xba\xfc\x01\xdd\xb5\x2e\x69\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
+        dn = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08\x00\x00\x00\x80\x08\x02\x00\x00\x00\xb9\x8e\xbf\x69\x00\x00\x00\x29\x49\x44\x41\x54\x78\xda\x63\x10\xf5\x48\xc3\x8a\x18\x46\x25\x46\x25\x46\x25\x46\x25\x46\x25\x46\x25\x46\x25\x46\x25\x46\x25\x46\x25\x46\x25\x46\x25\xa8\x2b\x01\x00\xe6\x16\x0c\x2e\x79\x8a\xd4\xc9\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
+    },
+    rose = {
+        side = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08\x00\x00\x00\x80\x08\x02\x00\x00\x00\xb9\x8e\xbf\x69\x00\x00\x02\x49\x49\x44\x41\x54\x78\xda\x6d\xcd\x69\x4b\x13\x00\x00\x87\xf1\xff\xb7\x8a\x20\x22\x0a\x29\xa4\x42\x90\x0e\x2a\x04\xa9\xe8\x40\x90\x0a\xb3\x34\x33\x33\xd3\x1a\x2a\x23\xd3\x3c\x96\x77\xcb\x63\xa9\x9b\xd3\xcd\x5b\x97\x53\xd1\xbc\x35\xcf\x34\xcd\x7b\xba\x34\x8f\x99\x36\xf2\x03\x3c\xf0\x7b\xf7\xbc\x78\x74\xfa\x58\x2c\x52\xc0\xf1\x97\x48\xe7\x4e\x24\x20\x05\x9e\x4c\x42\xba\x70\xca\x80\x14\x74\x26\x05\x29\x38\xc0\x88\x74\xf9\x6c\x1a\xd2\xd5\xc0\x0c\xa4\xeb\xe7\xb3\x90\x42\x2e\x9a\x90\x42\x83\xf2\x90\x6e\x05\x17\x22\xdd\xb9\xf4\x09\xe9\xde\x95\x12\xa4\xb0\x6b\xe5\x48\xe1\x37\x2a\x90\x1e\x86\x58\x91\x22\x42\xed\x48\x91\x37\x1d\x48\x51\xb7\xeb\x91\x62\xee\x36\x21\xbd\xb8\xdf\x86\x14\x1f\xd6\x8e\x94\x10\xde\x89\x94\xf4\xa0\x1b\xc9\xf0\xa8\x17\x29\xe5\xf1\x00\x92\xf1\xc9\x30\x52\x5a\xd4\x77\xa4\xf4\x67\x13\x48\x99\xb1\xd3\x48\x39\x71\xb3\x48\xb9\xf1\xf3\x48\x05\xaf\x17\x91\x8a\x92\x56\x90\xcc\x6f\x3d\x48\xa5\xc9\x5e\x24\x4b\xea\x16\x52\xa5\x71\x07\xc9\x9a\xe6\x43\xb2\xa7\x1f\x20\x39\x3e\xf8\x91\xea\xb2\xfc\x48\x0d\xd9\x7e\xa4\xc6\x9c\x7f\x48\xcd\xa6\x43\xa4\xd6\x8f\x07\x48\x6d\x79\x07\x48\x5f\xf3\xff\x22\xb9\x0b\xf6\x91\x3a\x0a\x7d\x48\x5d\x45\x3e\xa4\xee\xe2\x3d\xa4\x1e\xf3\x2e\x52\xef\xe7\x1d\xa4\xfe\x92\x1d\xa4\x81\xd2\x6d\xa4\xa1\xb2\x3f\x48\x23\xe5\x5b\x48\xa3\x96\x2d\xa4\xb1\x8a\x4d\xa4\x89\xca\xdf\x48\x93\x55\x5e\xa4\x69\xab\x17\xe9\x87\x6d\x03\x69\xb6\x7a\x1d\x69\xae\xc6\x83\x34\x5f\xeb\x41\x5a\x70\xac\x21\x2d\x39\x57\x91\x96\xeb\x56\x90\x56\xeb\x57\x90\x3c\x0d\xcb\x48\xeb\x4d\x4b\x48\xde\xe6\x45\xa4\xcd\x96\x45\xa4\xad\xd6\x05\xa4\xed\xb6\x5f\x48\xbb\xae\x79\xa4\xbd\xf6\x79\xa4\x7d\xf7\x1c\xd2\x41\xc7\x4f\xa4\xc3\xce\x59\x24\x7f\xd7\x2c\x3a\x0a\x33\xe8\xe8\x31\x8d\xe4\x6b\x9f\x42\xda\x71\x4d\x22\x6d\xb6\x4e\x20\x6d\x34\x8f\x23\xad\x35\x8e\x21\x2d\xd7\x8f\x22\x2d\x38\x47\x90\xe6\x6a\x87\x91\x66\xec\x43\x48\x53\xb6\x41\xa4\xf1\xaa\x7e\xa4\x91\x8a\x3e\xa4\x41\x4b\x2f\x52\x5f\xd9\x37\xa4\x9e\x92\x1e\xa4\x2e\x73\x37\x92\xbb\xb8\x0b\xc9\x55\xd8\x89\xd4\x92\xdf\x81\xd4\x90\xeb\x46\x72\x9a\xda\x91\x6a\xb2\x5d\x48\xb6\xcc\x36\xa4\xca\x8c\x56\x24\xcb\xfb\x16\xa4\xd2\x77\xcd\x48\x66\x63\x13\x52\x51\x6a\x03\x52\x5e\x72\x3d\x92\xc9\x50\x87\x94\xf5\xc6\x89\x94\x91\xe8\x40\x4a\x4b\xa8\x41\x32\xc6\xdb\x91\x52\xe2\xaa\x91\x0c\xb1\x36\xa4\xc4\x18\x2b\xd2\xab\xe8\x2a\xa4\xb8\xa7\x15\x48\xcf\x23\xbf\x20\x45\x47\x58\xd0\x7f\x7f\xa5\x53\xd1\x12\x48\x1e\x78\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
+        up = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08\x00\x00\x00\x80\x08\x02\x00\x00\x00\xb9\x8e\xbf\x69\x00\x00\x00\x27\x49\x44\x41\x54\x78\xda\xed\xc9\x21\x11\x00\x00\x08\x04\xb0\x6f\x85\xa7\x18\xd5\x29\x80\x44\xee\x6e\x6e\xe9\x9a\x53\x84\x10\x42\x08\x21\x84\x10\xe2\x37\x16\x83\xc8\xe0\x2e\x69\x01\x20\x5b\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
+        dn = "\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x08\x00\x00\x00\x80\x08\x02\x00\x00\x00\xb9\x8e\xbf\x69\x00\x00\x00\x27\x49\x44\x41\x54\x78\xda\xed\xc9\x21\x11\x00\x00\x08\x04\xb0\x2f\x8d\x22\x13\x1d\x29\x80\x44\xee\x6e\x6e\xe9\x9a\x53\x84\x10\x42\x08\x21\x84\x10\xe2\x37\x16\xa1\x8a\x74\x5b\xb5\x59\xab\xec\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82",
+    },
+}
+local skyCache = {}
+local function localFace(name, face)
+    local side = (face == "up" or face == "dn") and face or "side"
+    local key = name .. "_" .. side
+    if skyCache[key] then return skyCache[key] end
+    if not skies[name] or not getCustomAsset or not writefile then return "" end
+    local ok, uri = pcall(function()
+        local path = "NexOs_sky_" .. key .. ".png"
+        writefile(path, skies[name][side])
+        return getCustomAsset(path)
+    end)
+    if ok and type(uri) == "string" and uri ~= "" then skyCache[key] = uri; return uri end
+    return ""
+end
+
+local function resolveTexture(input)
+    if type(input) == "string" then
+        local name, face = input:match("^nexos://(%a+)/(%a+)$")
+        if name then return localFace(name, face) end
+    end
+    if type(input) == "string" and input:match("^rbxasset://textures/sky/sky512_%a%a%.tex$") then return input end
+    input = tostring(input or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if input == "" then return "" end
+
+    if tonumber(input) then
+        return "rbxassetid://" .. input
+    end
+
+    if input:find("rbxassetid://") or input:find("rbxasset://") then
+        return input
+    end
+
+    if input:find("^http://") or input:find("^https://") then
+        if not requestFunc or not getCustomAsset or not writefile then
+            notify("Skybox Changer: Missing HTTP/writefile executor functions", Color3.fromRGB(218, 38, 38))
+            return ""
+        end
+
+        local filename = "sky_cache_" .. math.floor(tick()) .. ".png"
+        local success, response = pcall(function()
+            return requestFunc({
+                Url = input,
+                Method = "GET"
+            })
+        end)
+
+        if success and response and response.StatusCode == 200 then
+            pcall(function() writefile(filename, response.Body) end)
+            local ok, asset = pcall(function() return getCustomAsset(filename) end)
+            if ok and asset then
+                return asset
+            end
+        else
+            notify("Skybox Changer: Failed to download texture from URL", Color3.fromRGB(218, 38, 38))
+            return ""
+        end
+    end
+
+    return input
+end
+
+local function setStaticSkybox(assetUri)
+    cleanupSky()
+    local request = version
+    local resolved = resolveTexture(assetUri)
+    if resolved == "" then return end
+
+    if request ~= version or not S.SkyboxChangerActive then return end
+    local sky = Instance.new("Sky")
+    ownedSky = sky
+    if S.SkyboxStars ~= nil then sky.StarCount = math.clamp(tonumber(S.SkyboxStars) or 0, 0, 3000) end
+    sky.Name = "CustomExecutorSky"
+    sky.SkyboxBk = resolved
+    sky.SkyboxDn = resolved
+    sky.SkyboxFt = resolved
+    sky.SkyboxLf = resolved
+    sky.SkyboxRt = resolved
+    sky.SkyboxUp = resolved
+    install(sky)
+    notify("Skybox applied successfully!", Color3.fromRGB(50, 195, 75))
+end
+
+local function setVariousSkybox()
+    cleanupSky()
+    local request = version
+    local defaultTex = resolveTexture(S.SkyboxAsset)
+
+    local ft = resolveTexture(S.SkyboxFt ~= "" and S.SkyboxFt or S.SkyboxAsset)
+    local bk = resolveTexture(S.SkyboxBk ~= "" and S.SkyboxBk or S.SkyboxAsset)
+    local lf = resolveTexture(S.SkyboxLf ~= "" and S.SkyboxLf or S.SkyboxAsset)
+    local rt = resolveTexture(S.SkyboxRt ~= "" and S.SkyboxRt or S.SkyboxAsset)
+    local up = resolveTexture(S.SkyboxUp ~= "" and S.SkyboxUp or S.SkyboxAsset)
+    local dn = resolveTexture(S.SkyboxDn ~= "" and S.SkyboxDn or S.SkyboxAsset)
+
+    if ft == "" and bk == "" and lf == "" and rt == "" and up == "" and dn == "" then
+        notify("Skybox Changer: Please enter at least one valid face texture", Color3.fromRGB(218, 170, 42))
+        return
+    end
+
+    if request ~= version or not S.SkyboxChangerActive then return end
+    local sky = Instance.new("Sky")
+    ownedSky = sky
+    if S.SkyboxStars ~= nil then sky.StarCount = math.clamp(tonumber(S.SkyboxStars) or 0, 0, 3000) end
+    sky.Name = "CustomExecutorSky"
+    sky.SkyboxFt = ft ~= "" and ft or defaultTex
+    sky.SkyboxBk = bk ~= "" and bk or defaultTex
+    sky.SkyboxLf = lf ~= "" and lf or defaultTex
+    sky.SkyboxRt = rt ~= "" and rt or defaultTex
+    sky.SkyboxUp = up ~= "" and up or defaultTex
+    sky.SkyboxDn = dn ~= "" and dn or defaultTex
+    install(sky)
+    notify("Various Skybox faces applied successfully!", Color3.fromRGB(50, 195, 75))
+end
+
+local function setAnimatedSkybox(frameList, fps)
+    cleanupSky()
+    fps = math.clamp(tonumber(fps) or 15, 1, 60)
+    local delayTime = 1 / fps
+    local request = version
+    local resolvedFrames = {}
+
+    for _, frame in ipairs(frameList) do
+        local resolved = resolveTexture(frame)
+        if resolved ~= "" then
+            table.insert(resolvedFrames, resolved)
+        end
+    end
+
+    if #resolvedFrames == 0 then
+        notify("Skybox Changer: No valid frames found", Color3.fromRGB(218, 38, 38))
+        return
+    end
+
+    if request ~= version or not S.SkyboxChangerActive then return end
+    local sky = Instance.new("Sky")
+    ownedSky = sky
+    if S.SkyboxStars ~= nil then sky.StarCount = math.clamp(tonumber(S.SkyboxStars) or 0, 0, 3000) end
+    sky.Name = "CustomExecutorSky"
+    install(sky)
+
+    local faces = {
+        "SkyboxBk", "SkyboxDn", "SkyboxFt",
+        "SkyboxLf", "SkyboxRt", "SkyboxUp"
+    }
+
+    activeLoop = task.spawn(function()
+        local index = 1
+        local total = #resolvedFrames
+        while request == version and sky.Parent and S.SkyboxChangerActive do
+            local currentAsset = resolvedFrames[index]
+            for _, face in ipairs(faces) do
+                sky[face] = currentAsset
+            end
+            index = (index % total) + 1
+            task.wait(delayTime)
+        end
+    end)
+    notify("Animated skybox running (" .. #resolvedFrames .. " frames @ " .. fps .. " FPS)", Color3.fromRGB(50, 195, 75))
+end
+
+local function applyCurrentInput()
+    if S.SkyboxMode == "Various" then
+        setVariousSkybox()
+        return
+    end
+
+    local text = tostring(S.SkyboxAsset or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then
+        notify("Skybox Changer: Please enter an Asset ID, URL, or JSON array", Color3.fromRGB(218, 170, 42))
+        return
+    end
+
+    if text:sub(1, 1) == "[" and text:sub(-1, -1) == "]" then
+        local success, frames = pcall(function()
+            return HttpService:JSONDecode(text)
+        end)
+        if success and type(frames) == "table" then
+            setAnimatedSkybox(frames, S.SkyboxFPS or 15)
+            return
+        end
+    end
+
+    setStaticSkybox(text)
+end
+
+registerModule("Render", "Skybox Changer", 665, 50, true, S.SkyboxChangerActive, function(v)
+    S.SkyboxChangerActive = v
+    if v then
+        applyCurrentInput()
+    else
+        cleanupSky()
+        notify("Skybox reset to default", Color3.fromRGB(218, 170, 42))
+    end
+    saveConfig()
+end, function(drawer)
+    local presets = {
+        {"Purple Nebula", "159454299"}, {"Deep Space & Stars", "6444884337"},
+        {"Amber dusk", "nexos://sunset/", 120},
+        {"Classic sky", "rbxasset://textures/sky/sky512_"},
+        {"Polar night", "nexos://polar/", 2600},
+        {"Rose dawn", "nexos://rose/", 0}
+    }
+    local function facePath(preset, face)
+        if skies[preset[2]:match("^nexos://(%a+)/$")] then return preset[2] .. face end
+        return preset[2] .. face .. ".tex"
+    end
+    local selected = 1
+    for i, preset in ipairs(presets) do
+        local uri = "rbxassetid://" .. preset[2]
+        if (i >= 3 and S.SkyboxMode == "Various" and S.SkyboxFt == facePath(preset, "ft"))
+            or (S.SkyboxMode ~= "Various" and S.SkyboxAsset == uri and preset[3] == S.SkyboxStars) then selected = i end
+    end
+    local touch = Services.UserInputService.TouchEnabled
+    local preview = UI.addCustomFrameOption(drawer, 74)
+    local image = Instance.new("ImageLabel")
+    image.Size = UDim2.fromScale(1, 1)
+    image.ScaleType = Enum.ScaleType.Crop
+    image.BackgroundColor3 = UI.PALETTE.BgElevated
+    image.BorderSizePixel = 0
+    image.Parent = preview
+    Instance.new("UICorner", image).CornerRadius = UDim.new(0, 3)
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, 0, 0, 21)
+    title.Position = UDim2.new(0, 0, 1, -21)
+    title.BackgroundColor3 = Color3.fromRGB(9, 10, 14)
+    title.BackgroundTransparency = 0.14
+    title.BorderSizePixel = 0
+    title.TextSize = 10
+    title.Font = Enum.Font.GothamBold
+    title.TextColor3 = UI.PALETTE.TextPrimary
+    title.Parent = image
+    local function browse(step)
+        selected = (selected - 1 + step) % #presets + 1
+        local preset = presets[selected]
+        image.Image = selected >= 3 and resolveTexture(facePath(preset, "ft")) or "rbxassetid://" .. preset[2]
+        title.Text = string.format("%d / %d   %s", selected, #presets, preset[1])
+    end
+    browse(0)
+    for i, text in ipairs({"<", ">"}) do
+        local arrow = Instance.new("TextButton")
+        arrow.AnchorPoint = Vector2.new(i-1, 0.5)
+        arrow.Position = UDim2.new(i-1, i == 1 and 4 or -4, 0, 27)
+        arrow.Size = UDim2.fromOffset(touch and 32 or 25, touch and 36 or 26)
+        arrow.BackgroundColor3 = UI.PALETTE.BgPanel
+        arrow.BackgroundTransparency = 0.14
+        arrow.TextColor3 = UI.PALETTE.TextPrimary
+        arrow.BorderSizePixel = 0
+        arrow.Text = text
+        arrow.Parent = image
+        Instance.new("UICorner", arrow).CornerRadius = UDim.new(0, 3)
+        arrow.Activated:Connect(function() UI.playSound("click"); browse(i == 1 and -1 or 1) end)
+    end
+    local gallery = UI.addCustomFrameOption(drawer, touch and 38 or 22)
+    local modeOptions = {"All the Same", "Various (Individual Sides)"}
+    local defaultModeIdx = (S.SkyboxMode == "Various") and 2 or 1
+    local modePicker = UI.addDropdownOption(drawer, "Skybox Mode", modeOptions, defaultModeIdx, function(_, opt)
+        S.SkyboxMode = opt:find("Various") and "Various" or "All Same"
+        saveConfig()
+        if S.SkyboxChangerActive then
+            applyCurrentInput()
+        end
+    end)
+
+    local tb = UI.addTextboxOption(drawer, "All Sides Texture / Fallback", "ID, image URL, or [frames]", function(txt)
+        S.SkyboxAsset = txt
+        saveConfig()
+    end)
+    tb.Set(S.SkyboxAsset or "")
+
+    UI.addSectionHeader(drawer, "Various Sides (Front, Back, etc.)")
+
+    local tbFt = UI.addTextboxOption(drawer, "Front Face (Ft)", "Asset ID or Image URL", function(txt)
+        S.SkyboxFt = txt
+        saveConfig()
+    end)
+    tbFt.Set(S.SkyboxFt or "")
+
+    local tbBk = UI.addTextboxOption(drawer, "Back Face (Bk)", "Asset ID or Image URL", function(txt)
+        S.SkyboxBk = txt
+        saveConfig()
+    end)
+    tbBk.Set(S.SkyboxBk or "")
+
+    local tbLf = UI.addTextboxOption(drawer, "Left Face (Lf)", "Asset ID or Image URL", function(txt)
+        S.SkyboxLf = txt
+        saveConfig()
+    end)
+    tbLf.Set(S.SkyboxLf or "")
+
+    local tbRt = UI.addTextboxOption(drawer, "Right Face (Rt)", "Asset ID or Image URL", function(txt)
+        S.SkyboxRt = txt
+        saveConfig()
+    end)
+    tbRt.Set(S.SkyboxRt or "")
+
+    local tbUp = UI.addTextboxOption(drawer, "Up Face (Top)", "Asset ID or Image URL", function(txt)
+        S.SkyboxUp = txt
+        saveConfig()
+    end)
+    tbUp.Set(S.SkyboxUp or "")
+
+    local tbDn = UI.addTextboxOption(drawer, "Down Face (Bottom)", "Asset ID or Image URL", function(txt)
+        S.SkyboxDn = txt
+        saveConfig()
+    end)
+    tbDn.Set(S.SkyboxDn or "")
+
+    UI.addSliderOption(drawer, "Animation FPS", 1, 60, S.SkyboxFPS or 15, function(v)
+        S.SkyboxFPS = v
+        saveConfig()
+        if S.SkyboxChangerActive and activeLoop then
+            applyCurrentInput()
+        end
+    end)
+
+    local function apply()
+        local mod = UI.moduleButtons["Skybox Changer"]
+        if mod and not mod.IsActive() then mod.SetActive(true)
+        else S.SkyboxChangerActive = true; applyCurrentInput() end
+        saveConfig()
+    end
+    UI.addButtonOption(drawer, "Apply Skybox", apply)
+
+    UI.addButtonOption(drawer, "Reset to Default", function()
+        cleanupSky()
+        S.SkyboxChangerActive = false
+        local mod = UI.moduleButtons["Skybox Changer"]
+        if mod and mod.SetActive then mod.SetActive(false) end
+        notify("Skybox reset", Color3.fromRGB(218, 170, 42))
+    end)
+
+    UI.addButtonOption(gallery, "Apply preset", function()
+        local i = selected
+        local preset = presets[i]
+        if i >= 3 and i ~= 4 then
+            for _, face in ipairs({"ft","up","dn"}) do
+                if resolveTexture(facePath(preset, face)) == "" then
+                    notify("Local textures unavailable. Choose Classic sky.", Color3.fromRGB(230,176,72))
+                    return
+                end
+            end
+        end
+        S.SkyboxStars = preset[3]
+        if i >= 3 then
+            S.SkyboxMode = "Various"
+            for face, box in pairs({Bk=tbBk, Dn=tbDn, Ft=tbFt, Lf=tbLf, Rt=tbRt, Up=tbUp}) do
+                local path = facePath(preset, face:lower())
+                S["Skybox" .. face] = path
+                box.Set(path)
+            end
+            S.SkyboxAsset = ""
+            modePicker.Set(modeOptions[2])
+        else
+            S.SkyboxMode = "All Same"
+            S.SkyboxAsset = "rbxassetid://" .. preset[2]
+            modePicker.Set(modeOptions[1])
+        end
+        tb.Set(S.SkyboxAsset)
+        apply()
+    end)
+end, false)
