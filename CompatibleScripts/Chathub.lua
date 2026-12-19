@@ -68,8 +68,8 @@ local LocalPlayer = Players.LocalPlayer
 
 local HubTheme = nil
 
-local SUPABASE_URL = "https://nlavwcbdqcmoqmojraeu.supabase.co"
-local SUPABASE_KEY = "sb_publishable__HC4Z5_wV2Daf8o-mgt89Q_z_JH2cif"
+local SUPABASE_URL = "https://pokoeanuojxpuaujnmzh.supabase.co"
+local SUPABASE_KEY = "sb_publishable_0GpwqGwukNbNYKhVkZupeg_1Df5frWm"
 
 --------------------------------------------------------------------------------
 -- BETTER FILTER CONFIGURATION
