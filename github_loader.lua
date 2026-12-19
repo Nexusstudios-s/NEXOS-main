@@ -162,16 +162,13 @@ if getgenv then pcall(function() getgenv().VoidHub = _G.VoidHub end) end
 
 local Wallpapers = {
     "https://i.imgur.com/h7i9rXC.png",
-    "https://i.pinimg.com/736x/3d/60/f1/3d60f1d1d3d16d222b0e9944cc26c631.jpg",
-    "https://i.pinimg.com/1200x/28/e2/57/28e257b746182ca3b70ce04f2785a35f.jpg",
-    "https://i.pinimg.com/736x/7f/17/d8/7f17d86c487a8a1072122d3a084d7e6f.jpg",
-    "https://i.pinimg.com/1200x/3a/b9/fe/3ab9febe374d7adde7f69464df9129c8.jpg",
-    "https://i.pinimg.com/736x/e6/29/a7/e629a7903924beb41bd1586255502667.jpg",
-    "https://i.pinimg.com/736x/a4/50/8b/a4508bab44e95df8b5bf7a6bab405d77.jpg",
-    "https://i.pinimg.com/736x/30/50/4c/30504cd470176b3b369b80aa52750de3.jpg",
-    "https://i.pinimg.com/736x/f8/dc/d4/f8dcd4d0bf9c7f4452052d319c913b2a.jpg",
-    "https://i.pinimg.com/1200x/3e/1d/84/3e1d84ed48093d0960d50afc8165004e.jpg",
-    "https://i.pinimg.com/736x/d5/4e/d3/d54ed3a47092eedef1e80791f7b202ea.jpg",
+    "https://i.imgur.com/ClUIH3d.png",
+    "https://i.imgur.com/TWsxjkr.png",
+    "https://i.imgur.com/FCrFZVI.png",
+    "https://i.imgur.com/ooQHcE9.png",
+    "https://i.imgur.com/jpN8jyl.png",
+    "https://i.imgur.com/7GSoPm7.png",
+    "https://i.imgur.com/dxQyKbM.png",
 }
 
 local TweenService = game:GetService("TweenService")
