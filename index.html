@@ -3,8 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#09090b" />
-    <meta name="description" content="NexOs v1.0: documentación y explorador del proyecto Roblox Lua modular." />
+    <meta name="theme-color" content="#0e0e11" />
+    <meta name="description" content="NexOs v1.0: hub modular de utilidades para Roblox con más de 129 módulos, configuración persistente y documentación." />
     <title>NexOs v1.0</title>
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://nexosroblox.vercel.app/" />
@@ -17,138 +17,142 @@
     <meta name="twitter:description" content="Explora NexOs: documentación y catálogo de un proyecto modular de Roblox Lua." />
     <meta name="twitter:image" content="https://nexosroblox.vercel.app/NexOs_Assets/nexos_logo.png" />
     <link rel="icon" type="image/png" href="NexOs_Assets/logo_web.png" />
-    <link rel="stylesheet" href="styles.css" />
-    <link rel="stylesheet" href="glass.css" />
+    <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <div class="ambient ambient-one"></div>
-    <div class="ambient ambient-two"></div>
-
     <header class="topbar">
-      <a class="brand" href="#intro" aria-label="NexOs inicio">
-        <img src="NexOs_Assets/logo_web.png" alt="" />
-        <span>NEXOS</span>
-        <b>v1.0</b>
-      </a>
-      <nav class="nav-links" id="navLinks" aria-label="Navegación principal">
-        <a href="#intro" class="active">Inicio</a>
-        <a href="#features">Características</a>
-        <a href="/documentation">Documentación</a>
-        <a href="#modules">Módulos</a>
-        <a href="#architecture">Arquitectura</a>
-      </nav>
-      <div class="nav-actions">
-        <a class="icon-button" href="https://github.com/Nexusstudios-s/NEXOS-main" target="_blank" rel="noreferrer" aria-label="Abrir GitHub">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.87c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.35 1.09 2.92.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02A9.58 9.58 0 0 1 12 6.82a9.5 9.5 0 0 1 2.5.34c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+      <div class="wrap topbar-inner">
+        <a class="brand" href="#intro" aria-label="NexOs, inicio">
+          <img src="NexOs_Assets/logo_web.png" alt="" />
+          <span>NexOs</span>
+          <small>v1.0</small>
         </a>
-        <a class="nav-cta" href="/documentation">Ver guía <span>→</span></a>
-        <button class="menu-button" id="menuButton" aria-label="Abrir menú" aria-expanded="false">
-          <span></span><span></span>
-        </button>
+        <nav class="nav-links" id="navLinks" aria-label="Navegación principal">
+          <a href="#intro" class="active">Inicio</a>
+          <a href="#features">Características</a>
+          <a href="#script">Script</a>
+          <a href="#modules">Módulos</a>
+          <a href="#architecture">Arquitectura</a>
+          <a href="/documentation">Documentación</a>
+        </nav>
+        <div class="nav-actions">
+          <a class="icon-button" href="https://github.com/Nexusstudios-s/NEXOS-main" target="_blank" rel="noopener noreferrer" aria-label="Ver el repositorio en GitHub">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.87c-2.78.6-3.37-1.18-3.37-1.18-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.35 1.09 2.92.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02A9.58 9.58 0 0 1 12 6.82a9.5 9.5 0 0 1 2.5.34c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>
+          </a>
+          <a class="btn btn-primary btn-sm nav-cta" href="#script">Obtener script</a>
+          <button class="menu-button" id="menuButton" aria-label="Abrir menú" aria-expanded="false" aria-controls="navLinks">
+            <span></span><span></span>
+          </button>
+        </div>
       </div>
     </header>
 
     <main>
-      <section class="hero" id="intro">
-        <div class="hero-copy reveal">
-          <div class="eyebrow"><span class="status-dot"></span> ROBLOX LUA UTILITY</div>
-          <h1>Control completo.<br /><span>Interfaz impecable.</span></h1>
-          <p>NexOs es un hub modular construido para la investigación y el desarrollo de utilidades en Roblox. Más de 129 módulos, configuración persistente y una interfaz diseñada para moverse rápido.</p>
+      <section class="hero wrap" id="intro">
+        <div class="hero-copy">
+          <p class="status"><i></i> Versión 1.0 estable</p>
+          <h1>Un hub de utilidades para Roblox, modular y ordenado.</h1>
+          <p class="lead">NexOs reúne más de 129 módulos en una sola interfaz, con configuración persistente y controles pensados para escritorio y móvil.</p>
           <div class="hero-actions">
-            <a class="primary-button" href="/documentation">
-              Leer documentación
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-            </a>
-            <a class="secondary-button" href="#modules">Explorar módulos <span>129</span></a>
+            <a class="btn btn-primary" href="#script">Obtener el script</a>
+            <a class="btn btn-ghost" href="/documentation">Leer documentación</a>
           </div>
-          <div class="trusted">
-            <div class="avatars">
-              <span>C</span><span>R</span><span>L</span><span>M</span>
-            </div>
-            <p><strong>129 módulos</strong><br />organizados por categorías</p>
+          <div class="hero-sources">
+            <span>También en</span>
+            <a class="chip-link" href="https://scriptblox.com/script/Universal-Script-NexOS-244225" target="_blank" rel="noopener noreferrer">ScriptBlox <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+            <a class="chip-link" href="https://nexrbx.com/nexos-v1-0" target="_blank" rel="noopener noreferrer">Nexrbx <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
           </div>
         </div>
 
-        <div class="hero-visual reveal">
-          <div class="orbit orbit-one"></div>
-          <div class="orbit orbit-two"></div>
+        <div class="hero-visual" aria-hidden="true">
           <div class="mock-window">
             <div class="mock-top">
-              <div class="mock-brand"><img src="NexOs_Assets/nexos_logo.png" alt="" /><b>NEXOS</b></div>
-              <div class="mock-tabs"><span>Modules</span><span>Binds</span><span>Settings</span></div>
-              <div class="mock-controls"><i></i><i></i></div>
+              <div class="mock-brand"><img src="NexOs_Assets/logo_web.png" alt="" /><b>NexOs</b></div>
+              <div class="mock-tabs"><span class="on">Modules</span><span>Binds</span><span>Settings</span></div>
             </div>
             <div class="mock-body">
               <aside class="mock-sidebar">
-                <button class="mock-item selected">Combat</button>
-                <button class="mock-item">Player</button>
-                <button class="mock-item">Movement</button>
-                <button class="mock-item">Render</button>
-                <button class="mock-item">World</button>
-                <button class="mock-item">Misc</button>
+                <span class="on">Combat</span><span>Player</span><span>Movement</span><span>Render</span><span>World</span><span>Misc</span>
               </aside>
               <div class="mock-content">
-                <div class="mock-heading"><div><small>COMBAT</small><h3>Combat modules</h3></div><div class="search">Search <kbd>⌘ K</kbd></div></div>
-                <div class="module-grid">
-                  <article><div class="module-icon">⌖</div><div><b>Aimbot</b><small>Target assistance</small></div><i></i></article>
-                  <article><div class="module-icon">⌁</div><div><b>Silent Aim</b><small>Hit direction</small></div><i></i></article>
-                  <article><div class="module-icon">✦</div><div><b>Kill Aura</b><small>Area targeting</small></div><i></i></article>
-                  <article><div class="module-icon">↯</div><div><b>God Mode</b><small>State protection</small></div><i></i></article>
-                  <article><div class="module-icon">◎</div><div><b>Triggerbot</b><small>Prompt automation</small></div><i></i></article>
-                  <article><div class="module-icon">⌇</div><div><b>No Recoil</b><small>Camera stability</small></div><i></i></article>
+                <div class="mock-heading"><h3>Combat</h3><div class="mock-search">Buscar módulo</div></div>
+                <div class="mock-grid">
+                  <div><b>Aimbot</b><i class="on"></i></div>
+                  <div><b>Silent Aim</b><i></i></div>
+                  <div><b>Kill Aura</b><i></i></div>
+                  <div><b>God Mode</b><i></i></div>
+                  <div><b>Triggerbot</b><i></i></div>
+                  <div><b>No Recoil</b><i></i></div>
                 </div>
               </div>
             </div>
           </div>
-          <div class="floating-card card-left"><span>●</span><div><small>SYSTEM</small><b>All systems ready</b></div></div>
-          <div class="floating-card card-right"><div class="pulse"></div><div><small>MODULES</small><b>129 loaded</b></div></div>
         </div>
       </section>
 
-      <section class="stats-strip reveal" aria-label="Estadísticas">
-        <div><strong>129+</strong><span>Módulos únicos</span></div>
+      <section class="stats wrap" aria-label="Datos del proyecto">
+        <div><strong>129+</strong><span>Módulos</span></div>
         <div><strong>6</strong><span>Categorías</span></div>
         <div><strong>v1.0</strong><span>Versión estable</span></div>
-        <div><strong>Lua</strong><span>Roblox runtime</span></div>
+        <div><strong>Lua</strong><span>Runtime de Roblox</span></div>
       </section>
 
-      <section class="section" id="features">
-        <div class="section-heading reveal">
-          <div>
-            <span class="section-label">01 / CARACTERÍSTICAS</span>
-            <h2>Todo lo que necesitas.<br /><em>Sin ruido.</em></h2>
-          </div>
+      <section class="section wrap" id="features">
+        <div class="section-head">
+          <h2>Todo lo que necesitas.<br />Sin ruido.</h2>
           <p>Una arquitectura pensada para ejecutar, configurar y ampliar utilidades sin perder el control.</p>
         </div>
         <div class="feature-grid">
-          <article class="feature-card reveal">
-            <div class="feature-number">01</div>
-            <div class="feature-icon purple">▦</div>
+          <article class="card feature">
+            <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></div>
             <h3>Modular por diseño</h3>
             <p>Combat, Player, Movement, Render, World y Misc separan responsabilidades y facilitan nuevas extensiones.</p>
-            <a href="#architecture">Ver arquitectura <span>→</span></a>
+            <a class="text-link" href="#architecture">Ver arquitectura</a>
           </article>
-          <article class="feature-card reveal">
-            <div class="feature-number">02</div>
-            <div class="feature-icon blue">⌘</div>
+          <article class="card feature">
+            <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></div>
             <h3>Interfaz configurable</h3>
-            <p>Temas, escala, tipografía, accesos rápidos y bind globales adaptados a escritorio y móvil.</p>
-            <a href="#quickstart">Configurar NexOs <span>→</span></a>
+            <p>Temas, escala, tipografía, accesos rápidos y binds globales adaptados a escritorio y móvil.</p>
+            <a class="text-link" href="#quickstart">Configurar NexOs</a>
           </article>
-          <article class="feature-card reveal">
-            <div class="feature-number">03</div>
-            <div class="feature-icon green">↻</div>
+          <article class="card feature">
+            <div class="icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4h-4"/></svg></div>
             <h3>Estado persistente</h3>
             <p>Favoritos, checkpoints, configuraciones temporales y enlaces móviles guardados mediante JSON local.</p>
-            <a href="#architecture">Explorar el núcleo <span>→</span></a>
+            <a class="text-link" href="#architecture">Explorar el núcleo</a>
           </article>
+        </div>
+
+        <div class="script-box" id="script">
+          <div class="script-intro">
+            <h3>Ejecuta NexOs</h3>
+            <p>Copia el script y pégalo en tu executor. Solo se carga si el executor lo soporta.</p>
+            <div class="script-sources">
+              <span>Disponible en</span>
+              <a class="btn btn-ghost btn-sm" href="https://scriptblox.com/script/Universal-Script-NexOS-244225" target="_blank" rel="noopener noreferrer">ScriptBlox <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+              <a class="btn btn-ghost btn-sm" href="https://nexrbx.com/nexos-v1-0" target="_blank" rel="noopener noreferrer">Nexrbx <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+            </div>
+          </div>
+          <div class="code-block">
+            <div class="code-header">
+              <span class="file">loader.lua</span>
+              <button class="copy-button" type="button" data-copy="loaderCode" aria-label="Copiar el script al portapapeles">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+                <span>Copiar</span>
+              </button>
+            </div>
+            <pre><code id="loaderCode"><span class="kw">if</span> identifyexecutor <span class="kw">or</span> printidentity <span class="kw">then</span>
+game:<span class="fn">GetService</span>(<span class="str">"GuiService"</span>):<span class="fn">SetGameplayPausedNotificationEnabled</span>(<span class="kw">false</span>)
+<span class="fn">loadstring</span>(game:<span class="fn">HttpGet</span>((<span class="str">'https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/refs/heads/main/github_loader.lua'</span>),<span class="kw">true</span>))()
+<span class="kw">end</span></code></pre>
+          </div>
         </div>
       </section>
 
-      <section class="section docs-section" id="quickstart">
-        <div class="docs-shell reveal">
-          <aside class="docs-nav">
-            <div class="docs-nav-title">DOCUMENTACIÓN</div>
+      <section class="section wrap" id="quickstart">
+        <div class="docs-shell">
+          <aside class="docs-nav" aria-label="Documentación">
+            <p>Documentación</p>
             <a href="/documentation#about" class="selected">Introducción</a>
             <a href="/documentation#architecture">Arquitectura</a>
             <a href="/documentation#categories">Categorías</a>
@@ -156,60 +160,54 @@
             <a href="/documentation#resources">Recursos</a>
           </aside>
           <div class="docs-content">
-            <div class="docs-breadcrumb">DOCUMENTACIÓN <span>/</span> INTRODUCCIÓN</div>
             <h2>Entiende el proyecto</h2>
-            <p class="docs-lead">Conoce el propósito de NexOs, cómo se organiza el código y dónde empezar a explorar su núcleo y categorías.</p>
+            <p class="lead">Conoce el propósito de NexOs, cómo se organiza el código y dónde empezar a explorar su núcleo y categorías.</p>
 
             <div class="notice">
-              <span>!</span>
-              <div><b>Uso responsable</b><p>Lee y prueba el código solo en proyectos propios, experiencias privadas o entornos donde tengas autorización explícita.</p></div>
+              <b>Uso responsable</b>
+              <p>Lee y prueba el código solo en proyectos propios, experiencias privadas o entornos donde tengas autorización explícita.</p>
             </div>
 
-            <div class="doc-steps">
-              <article><span>1</span><div><b>Revisa init.lua</b><p>Entiende el flujo de inicialización y el registro de componentes.</p></div></article>
-              <article><span>2</span><div><b>Explora Core/</b><p>Conoce servicios, estado, configuración, localización y limpieza.</p></div></article>
-              <article><span>3</span><div><b>Consulta las categorías</b><p>Ubica el código por área y lee sus requisitos y límites conocidos.</p></div></article>
-            </div>
-            <a class="primary-button docs-read-more" href="/documentation">Abrir documentación completa <span>→</span></a>
+            <ol class="steps">
+              <li><span>1</span><div><b>Revisa init.lua</b><p>Entiende el flujo de inicialización y el registro de componentes.</p></div></li>
+              <li><span>2</span><div><b>Explora Core/</b><p>Conoce servicios, estado, configuración, localización y limpieza.</p></div></li>
+              <li><span>3</span><div><b>Consulta las categorías</b><p>Ubica el código por área y lee sus requisitos y límites conocidos.</p></div></li>
+            </ol>
+            <a class="btn btn-primary" href="/documentation">Abrir documentación completa</a>
           </div>
         </div>
       </section>
 
-      <section class="section modules-section" id="modules">
-        <div class="section-heading reveal">
-          <div>
-            <span class="section-label">02 / CATÁLOGO</span>
-            <h2>129 módulos.<br /><em>Una sola interfaz.</em></h2>
-          </div>
-          <div class="module-search-wrap">
+      <section class="section wrap" id="modules">
+        <div class="section-head">
+          <h2>129 módulos.<br />Una sola interfaz.</h2>
+          <label class="search-field">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
-            <input id="moduleSearch" type="search" placeholder="Buscar un módulo..." autocomplete="off" />
-            <kbd>⌘ K</kbd>
-          </div>
+            <input id="moduleSearch" type="search" placeholder="Buscar un módulo" autocomplete="off" aria-label="Buscar un módulo" />
+            <kbd>Ctrl K</kbd>
+          </label>
         </div>
-        <div class="category-tabs reveal" role="tablist" aria-label="Categorías de módulos">
-          <button class="active" data-category="all">Todos <span>129</span></button>
-          <button data-category="Combat">Combat <span>14</span></button>
-          <button data-category="Player">Player <span>20</span></button>
-          <button data-category="Movement">Movement <span>31</span></button>
-          <button data-category="Render">Render <span>31</span></button>
-          <button data-category="World">World <span>15</span></button>
-          <button data-category="Misc">Misc <span>18</span></button>
+        <div class="category-tabs" role="tablist" aria-label="Categorías de módulos">
+          <button class="active" role="tab" aria-selected="true" data-category="all">Todos <span>129</span></button>
+          <button role="tab" aria-selected="false" data-category="Combat">Combat <span>14</span></button>
+          <button role="tab" aria-selected="false" data-category="Player">Player <span>20</span></button>
+          <button role="tab" aria-selected="false" data-category="Movement">Movement <span>31</span></button>
+          <button role="tab" aria-selected="false" data-category="Render">Render <span>31</span></button>
+          <button role="tab" aria-selected="false" data-category="World">World <span>15</span></button>
+          <button role="tab" aria-selected="false" data-category="Misc">Misc <span>18</span></button>
         </div>
-        <div class="module-directory reveal" id="moduleDirectory"></div>
+        <div class="module-directory" id="moduleDirectory"></div>
+        <div class="more-wrap" id="moreWrap"><button class="btn btn-ghost" id="moreModules" type="button">Mostrar todos los módulos</button></div>
       </section>
 
-      <section class="section architecture-section" id="architecture">
-        <div class="section-heading reveal">
-          <div>
-            <span class="section-label">03 / ARQUITECTURA</span>
-            <h2>Simple de ejecutar.<br /><em>Hecho para extender.</em></h2>
-          </div>
+      <section class="section wrap" id="architecture">
+        <div class="section-head">
+          <h2>Simple de ejecutar.<br />Hecho para extender.</h2>
           <p>El núcleo mantiene servicios, estado, utilidades y configuración separados de los módulos de interfaz.</p>
         </div>
-        <div class="architecture-grid reveal">
+        <div class="architecture-grid">
           <div class="tree-card">
-            <div class="tree-header"><span>PROJECT</span><b>nexos/</b></div>
+            <div class="tree-header"><span>nexos/</span></div>
             <pre><code><span class="folder">NexOs/</span>
 ├── <span class="folder">Core/</span>
 │   ├── Services.lua
@@ -233,58 +231,56 @@
 └── init.lua</code></pre>
           </div>
           <div class="core-cards">
-            <article><span>01</span><div><b>Core runtime</b><p>Inicializa servicios, estado, limpieza y bucles de ejecución.</p></div></article>
-            <article><span>02</span><div><b>Module registry</b><p>init.lua registra y carga cada módulo sin acoplarlos al núcleo.</p></div></article>
-            <article><span>03</span><div><b>Persistent config</b><p>JSON guarda favoritos, móviles, checkpoints y sesiones temporales.</p></div></article>
-            <article><span>04</span><div><b>Reactive UI</b><p>Temas, categorías y controles mantienen una experiencia consistente.</p></div></article>
+            <article class="card"><b>Core runtime</b><p>Inicializa servicios, estado, limpieza y bucles de ejecución.</p></article>
+            <article class="card"><b>Module registry</b><p>init.lua registra y carga cada módulo sin acoplarlos al núcleo.</p></article>
+            <article class="card"><b>Persistent config</b><p>JSON guarda favoritos, móviles, checkpoints y sesiones temporales.</p></article>
+            <article class="card"><b>Reactive UI</b><p>Temas, categorías y controles mantienen una experiencia consistente.</p></article>
           </div>
         </div>
       </section>
 
-      <section class="partners-section reveal" aria-label="Patrocinios y comunidad">
-        <div class="partners-heading">
-          <span class="section-label">COMUNIDAD Y RECURSOS</span>
-          <h2>Conoce a quienes nos acompañan.</h2>
+      <section class="section wrap" id="community" aria-labelledby="communityTitle">
+        <div class="section-head">
+          <h2 id="communityTitle">Conoce a quienes nos acompañan</h2>
+          <p>Proyectos y comunidades que hacen posible NexOs.</p>
         </div>
         <div class="partners-grid">
-          <article class="partner-card">
-            <span class="partner-kicker">PATROCINADO POR</span>
+          <article class="card partner">
+            <span class="tag">Patrocinador</span>
             <h3>NexusGuard</h3>
             <p>Un bot de seguridad para tu comunidad.</p>
-            <a href="https://www.nexusforms.lat" target="_blank" rel="noreferrer">Visitar NexusGuard <span>↗</span></a>
+            <a class="btn btn-ghost btn-block" href="https://www.nexusforms.lat" target="_blank" rel="noopener noreferrer">Visitar NexusGuard <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
           </article>
-          <article class="partner-card">
-            <span class="partner-kicker">PROVISTO POR</span>
+          <article class="card partner">
+            <span class="tag">Proveedor</span>
             <h3>Nexus Studios</h3>
-            <p>Únete al servidor de la comunidad.</p>
-            <a href="https://discord.gg/BzbKrxS6am" target="_blank" rel="noreferrer">Entrar al servidor <span>↗</span></a>
+            <p>Únete al servidor de la comunidad en Discord.</p>
+            <a class="btn btn-primary btn-block" href="https://discord.gg/BzbKrxS6am" target="_blank" rel="noopener noreferrer">Entrar al servidor <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
           </article>
-          <article class="partner-card music-card">
-            <span class="partner-kicker">¿QUIERES MÚSICA?</span>
-            <h3>Descubre Innertify</h3>
-            <p>Visita Innertify y encuentra tu próximo sonido.</p>
-            <a href="https://innertify.cloud" target="_blank" rel="noreferrer">Ir a Innertify <span>↗</span></a>
+          <article class="card partner">
+            <span class="tag">Recomendado</span>
+            <h3>Innertify</h3>
+            <p>Música para acompañar tus sesiones. Encuentra tu próximo sonido.</p>
+            <a class="btn btn-ghost btn-block" href="https://innertify.cloud" target="_blank" rel="noopener noreferrer">Ir a Innertify <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
           </article>
         </div>
       </section>
 
-      <section class="cta-section reveal">
-        <div class="cta-glow"></div>
+      <section class="cta wrap">
         <div>
-          <span>CONTRIBUYE / APRENDE / CONSTRUYE</span>
-          <h2>Explora el código detrás<br />de NexOs.</h2>
+          <h2>Explora el código detrás de NexOs</h2>
+          <p>Contribuye, aprende y construye sobre el repositorio abierto.</p>
         </div>
-        <a class="primary-button" href="https://github.com/Nexusstudios-s/NEXOS-main" target="_blank" rel="noreferrer">Abrir GitHub <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        <a class="btn btn-primary" href="https://github.com/Nexusstudios-s/NEXOS-main" target="_blank" rel="noopener noreferrer">Abrir GitHub <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
       </section>
     </main>
 
-    <footer>
-      <a class="brand" href="#intro"><img src="NexOs_Assets/nexos_logo.png" alt="" /><span>NEXOS</span><b>v1.0</b></a>
-      <p>Built for authorized testing and software interoperability research.</p>
-      <div><a href="#features">Características</a><a href="#quickstart">Documentación</a><a href="#modules">Módulos</a></div>
+    <footer class="wrap footer">
+      <a class="brand" href="#intro"><img src="NexOs_Assets/logo_web.png" alt="" /><span>NexOs</span><small>v1.0</small></a>
+      <p>Hecho para pruebas autorizadas e investigación de interoperabilidad de software.</p>
+      <nav aria-label="Pie de página"><a href="#features">Características</a><a href="#script">Script</a><a href="#modules">Módulos</a><a href="/documentation">Documentación</a></nav>
     </footer>
 
     <script src="script.js"></script>
-      <script src="fx.js" defer></script>
   </body>
 </html>

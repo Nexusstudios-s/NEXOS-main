@@ -39,6 +39,11 @@ const search = document.getElementById("moduleSearch");
 const categoryButtons = [...document.querySelectorAll(".category-tabs button")];
 let activeCategory = "all";
 
+const moreButton = document.getElementById("moreModules");
+const moreWrap = document.getElementById("moreWrap");
+const PREVIEW_LIMIT = 20;
+let expanded = false;
+
 function renderModules() {
   const term = search.value.trim().toLowerCase();
   const filtered = modules.filter(([name, category]) =>
@@ -46,21 +51,31 @@ function renderModules() {
     name.toLowerCase().includes(term)
   );
   if (!filtered.length) {
-    directory.innerHTML = '<div class="empty-state">No encontramos módulos con esa búsqueda.</div>';
+    directory.innerHTML = '<div class="empty-state">No hay módulos con esa búsqueda. Prueba con otro nombre o cambia de categoría.</div>';
+    moreWrap.hidden = true;
     return;
   }
-  directory.innerHTML = filtered.map(([name, category], index) => `
+  const collapsed = activeCategory === "all" && !term && !expanded;
+  const visible = collapsed ? filtered.slice(0, PREVIEW_LIMIT) : filtered;
+  directory.innerHTML = visible.map(([name, category]) => `
     <article class="module-card">
-      <div class="module-card-icon">${category === "Combat" ? "⌖" : category === "Movement" ? "↗" : category === "Render" ? "◉" : category === "World" ? "◇" : category === "Player" ? "◎" : "≡"}</div>
-      <div class="module-card-text"><b>${name}</b><span>${category.toUpperCase()}</span></div>
-      <i class="module-card-toggle"></i>
+      <b>${name}</b>
+      <span>${category}</span>
     </article>
   `).join("");
+  moreWrap.hidden = !collapsed;
+  moreButton.textContent = `Mostrar los ${filtered.length} módulos`;
 }
 
+moreButton.addEventListener("click", () => { expanded = true; renderModules(); });
+
 categoryButtons.forEach(button => button.addEventListener("click", () => {
-  categoryButtons.forEach(item => item.classList.remove("active"));
+  categoryButtons.forEach(item => {
+    item.classList.remove("active");
+    item.setAttribute("aria-selected", "false");
+  });
   button.classList.add("active");
+  button.setAttribute("aria-selected", "true");
   activeCategory = button.dataset.category;
   renderModules();
 }));
@@ -68,53 +83,54 @@ search.addEventListener("input", renderModules);
 renderModules();
 
 document.querySelectorAll(".copy-button").forEach(button => {
+  const label = button.querySelector("span");
   button.addEventListener("click", async () => {
-    const code = document.getElementById(button.dataset.copy);
-    const text = code.innerText;
+    const text = document.getElementById(button.dataset.copy).innerText.trim();
+    let ok = false;
     try {
       await navigator.clipboard.writeText(text);
-      button.textContent = "COPIADO";
-      setTimeout(() => button.textContent = "COPIAR", 1600);
+      ok = true;
     } catch {
-      button.textContent = "ERROR";
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+      document.body.appendChild(area);
+      area.select();
+      try { ok = document.execCommand("copy"); } catch { ok = false; }
+      area.remove();
     }
+    label.textContent = ok ? "Copiado" : "No se pudo copiar";
+    button.classList.toggle("done", ok);
+    setTimeout(() => { label.textContent = "Copiar"; button.classList.remove("done"); }, 1800);
   });
 });
 
-document.getElementById("menuButton").addEventListener("click", event => {
-  const links = document.getElementById("navLinks");
-  const open = links.classList.toggle("open");
-  event.currentTarget.setAttribute("aria-expanded", open ? "true" : "false");
+const menuButton = document.getElementById("menuButton");
+const navMenu = document.getElementById("navLinks");
+menuButton.addEventListener("click", () => {
+  const open = navMenu.classList.toggle("open");
+  menuButton.setAttribute("aria-expanded", open ? "true" : "false");
 });
-document.querySelectorAll(".nav-links a").forEach(link => link.addEventListener("click", () => {
-  document.getElementById("navLinks").classList.remove("open");
+navMenu.querySelectorAll("a").forEach(link => link.addEventListener("click", () => {
+  navMenu.classList.remove("open");
+  menuButton.setAttribute("aria-expanded", "false");
 }));
 
 document.addEventListener("keydown", event => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
     event.preventDefault();
-    search.focus();
-    document.getElementById("modules").scrollIntoView({behavior:"smooth"});
+    document.getElementById("modules").scrollIntoView({ behavior: "smooth" });
+    search.focus({ preventScroll: true });
   }
 });
 
-const revealObserver = new IntersectionObserver(entries => {
-  entries.forEach(entry => {
-    if (entry.isIntersecting) {
-      entry.target.classList.add("visible");
-      revealObserver.unobserve(entry.target);
-    }
-  });
-}, { threshold: 0.12 });
-document.querySelectorAll(".reveal").forEach(element => revealObserver.observe(element));
-
-const sections = [...document.querySelectorAll("main section[id]")];
-const navLinks = [...document.querySelectorAll(".nav-links a")];
+const navAnchors = [...document.querySelectorAll(".nav-links a[href^='#']")];
 const sectionObserver = new IntersectionObserver(entries => {
   entries.forEach(entry => {
     if (entry.isIntersecting) {
-      navLinks.forEach(link => link.classList.toggle("active", link.getAttribute("href") === "#" + entry.target.id));
+      navAnchors.forEach(link => link.classList.toggle("active", link.getAttribute("href") === "#" + entry.target.id));
     }
   });
 }, { rootMargin: "-35% 0px -55%", threshold: 0 });
-sections.forEach(section => sectionObserver.observe(section));
+document.querySelectorAll("main section[id]").forEach(section => sectionObserver.observe(section));
