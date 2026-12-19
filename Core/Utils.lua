@@ -1599,7 +1599,7 @@ Utils.setupAutoRejoin = function()
 end
 
 local function buildAutoReinjectPayload(loaderUrl, preferLocalDev)
-    local urlStr = tostring(loaderUrl or "https://raw.githubusercontent.com/Nexusstudios-s/NEX-main/main/github_loader.lua")
+    local urlStr = tostring(loaderUrl or "https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/main/github_loader.lua")
     if preferLocalDev == true then
         return string.format([[
             repeat task.wait() until game:IsLoaded()
@@ -1656,7 +1656,7 @@ Utils.setupAutoReinject = function(force)
 
     local qot = resolveQueueOnTeleport()
     local isLocalDev = (_G.NexOs_LocalDevBuild == true)
-    local loaderUrl = _G.NexOs_QueueLoaderUrl or "https://raw.githubusercontent.com/Nexusstudios-s/NEX-main/main/github_loader.lua"
+    local loaderUrl = _G.NexOs_QueueLoaderUrl or "https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/main/github_loader.lua"
     local code = buildAutoReinjectPayload(loaderUrl, isLocalDev)
 
     if qot then

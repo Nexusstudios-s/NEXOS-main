@@ -76,7 +76,7 @@ local SUPABASE_KEY = "sb_publishable_0GpwqGwukNbNYKhVkZupeg_1Df5frWm"
 -- You can set _G.BETTER_FILTER_URL or edit this URL to host Betterfilter.lua
 -- in ANY separate repository (e.g. secondary GitHub repo, Gist, Pastebin).
 --------------------------------------------------------------------------------
-local BETTER_FILTER_URL = _G.BETTER_FILTER_URL or "https://raw.githubusercontent.com/Nexusstudios-s/NEX-main/main/Betterfilter.lua"
+local BETTER_FILTER_URL = _G.BETTER_FILTER_URL or "https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/main/Betterfilter.lua"
 local BETTER_FILTER_CACHE_FILE = "Betterfilter.lua"
 
 local KEY_FILENAME = "admin_key.txt"

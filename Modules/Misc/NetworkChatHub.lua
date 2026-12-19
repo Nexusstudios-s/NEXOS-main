@@ -18,7 +18,7 @@ local registerModule = UI.registerModule
 
 local saveConfig = VH.Config.saveConfig
 
-local REMOTE_URL = "https://raw.githubusercontent.com/Nexusstudios-s/NEX-main/main/CompatibleScripts/Chathub.lua"
+local REMOTE_URL = "https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/main/CompatibleScripts/Chathub.lua"
 -- Se elimino el respaldo de terceros: ejecutaba codigo ajeno con loadstring si GitHub fallaba.
 local FALLBACK_URL = nil
 -- true = si existe NexOs/CompatibleScripts/Chathub.lua (tu copia con TU Supabase) se usa esa y NO se descarga ni sobrescribe nada.

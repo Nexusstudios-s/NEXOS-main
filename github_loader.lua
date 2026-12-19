@@ -627,7 +627,7 @@ if loadingScreenMode ~= "Fully Hidden" then
 end
 
 local GITHUB_USERNAME = "Nexusstudios-s"
-local GITHUB_REPO = "NEX-main"
+local GITHUB_REPO = "NEXOS-main"
 local GITHUB_BRANCH = "main"
 
 local BASE_URL = string.format("https://raw.githubusercontent.com/%s/%s/%s/", GITHUB_USERNAME, GITHUB_REPO, GITHUB_BRANCH)

@@ -10,7 +10,7 @@ local addInfoRowOption = UI.addInfoRowOption
 
 local runExternalScript = Utils.runExternalScript
 
-local NexOs_COMPAT_RAW_BASE = "https://raw.githubusercontent.com/Nexusstudios-s/NEX-main/main/CompatibleScripts/"
+local NexOs_COMPAT_RAW_BASE = "https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/main/CompatibleScripts/"
 
 local function loadCompatibleOrRemote(name, fileName, fallbackUrl)
     local loaded = false

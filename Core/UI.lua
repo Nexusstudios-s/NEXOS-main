@@ -5419,7 +5419,7 @@ UI.InitializeUI = function()
                     if not fn then error(parseErr) end
                     fn()
                 else
-                    loadstring(game:HttpGet("https://raw.githubusercontent.com/Nexusstudios-s/NEX-main/refs/heads/main/github_loader.lua"))()
+                    loadstring(game:HttpGet("https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/refs/heads/main/github_loader.lua"))()
                 end
             end)
             if not success then
@@ -5904,7 +5904,7 @@ UI.InitializeUI = function()
         end
         task.spawn(function()
             local loaded = false
-            local primaryUrl = "https://raw.githubusercontent.com/Nexusstudios-s/NEX-main/main/CompatibleScripts/Chathub.lua?t=" .. tostring(os.time())
+            local primaryUrl = "https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/main/CompatibleScripts/Chathub.lua?t=" .. tostring(os.time())
             local okHttp, remoteCode = pcall(function()
                 return game:HttpGet(primaryUrl)
             end)
