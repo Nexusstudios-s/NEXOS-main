@@ -1081,7 +1081,23 @@ local function flingKickAt(myHRP, targetHRP, behindStuds)
     myHRP.CFrame = CFrame.lookAt(pos, pos + flatDir)   -- solo yaw, nunca inclinado
     myHRP.AssemblyLinearVelocity = flatDir * (power * 0.5) + Vector3.new(0, power, 0)
     myHRP.AssemblyAngularVelocity = Vector3.zero
+    State.flingKickPulse = os.clock()   -- marca el pulso: el RenderStepped de abajo lo anula antes de que la fisica te mueva
 end
+
+-- Anti-muerte del golpe: el impacto sale de la velocidad que se ENVIA (como en Walk Fling), pero tu personaje
+-- no debe integrarla. Se anula antes del siguiente paso de fisica, asi no sales disparado ni acumulas
+-- velocidad enorme (lo que dispara muertes por caida/anticheat). Se puede apagar en las opciones de Fling All.
+table.insert(S.Connections, RunService.RenderStepped:Connect(function()
+    if S.FlingSafeKick == false then return end
+    local pulse = State.flingKickPulse
+    if not pulse or (os.clock() - pulse) > 0.1 then return end
+    if not (S.FlingAllActive or S.FlingActive) then return end
+    local hrp = getHRP()
+    if hrp then
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+    end
+end))
 local lastFireTouchTime = 0
 local wasSelfFling = false
 local function releaseSelfFling()

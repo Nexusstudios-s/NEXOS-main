@@ -33,6 +33,7 @@ S.FlingAnim = S.FlingAnim ~= false
 if S.FlingSpinless == nil then S.FlingSpinless = true end
 if S.FlingReach == nil then S.FlingReach = 9 end
 if S.FlingKickPower == nil then S.FlingKickPower = 25000 end
+if S.FlingSafeKick == nil then S.FlingSafeKick = true end
 
 local kickTrack = nil
 local kickLoading = false
@@ -215,6 +216,10 @@ end, function(drawer)
     end)
     addToggleOption(drawer, "Impacto sin giro", S.FlingSpinless ~= false, function(v)
         S.FlingSpinless = v
+        saveConfig()
+    end)
+    addToggleOption(drawer, "Anti-muerte (golpe seguro)", S.FlingSafeKick ~= false, function(v)
+        S.FlingSafeKick = v
         saveConfig()
     end)
     addSliderOption(drawer, "Alcance (studs)", 4, 20, S.FlingReach or 9, function(v)
