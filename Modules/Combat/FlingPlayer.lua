@@ -30,35 +30,102 @@ S.FlingInterval = S.FlingInterval or 0.12
 S.FlingPower = S.FlingPower or 150000
 
 local kickTrack = nil
+local kickAnimation = nil
+local kickLoading = false
+local kickFailed = false
+local kickGeneration = 0
+local kickWarned = false
 local lastHit = 0
 
+local function stopKick()
+    kickGeneration += 1
+    kickLoading = false
+    if kickTrack then
+        pcall(function() kickTrack:Stop(0.12) end)
+        pcall(function() kickTrack:Destroy() end)
+        kickTrack = nil
+    end
+    if kickAnimation then
+        pcall(function() kickAnimation:Destroy() end)
+        kickAnimation = nil
+    end
+    kickFailed = false
+    kickWarned = false
+end
+
+local function reportKickFailure(reason)
+    warn("[NEXOS] No se pudo cargar la animacion de patada " .. KICK_ANIM_ID .. ": " .. tostring(reason))
+    if not kickWarned then
+        kickWarned = true
+        pcall(notify, "No se pudo cargar la animacion de patada. Revisa permisos, ID y rig R6/R15.", Color3.fromRGB(235, 169, 75))
+    end
+end
+
 local function playKick()
-    if S.FlingAnim == false or kickTrack then return end
+    if S.FlingAnim == false or kickTrack or kickLoading or kickFailed then return end
     local hrp = getHRP()
     local char = hrp and hrp.Parent
     if not char then return end
     local hum = char:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
+    if not hum or hum.Health <= 0 then return end
+    if hum.RigType ~= Enum.HumanoidRigType.R15 then
+        kickFailed = true
+        reportKickFailure("el personaje no es R15")
+        return
+    end
+
     local animator = hum:FindFirstChildOfClass("Animator")
     if not animator then
         animator = Instance.new("Animator")
         animator.Parent = hum
     end
-    local anim = Instance.new("Animation")
-    anim.AnimationId = KICK_ANIM_ID
-    local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
-    if not ok or not track then return end
-    track.Looped = true
-    track.Priority = Enum.AnimationPriority.Action4
-    track:Play(0.05)
-    kickTrack = track
-end
 
-local function stopKick()
-    if kickTrack then
-        pcall(function() kickTrack:Stop(0.1) end)
-        kickTrack = nil
-    end
+    kickLoading = true
+    local generation = kickGeneration
+    task.spawn(function()
+        local animation = Instance.new("Animation")
+        animation.Name = "NexOsFlingKick"
+        animation.AnimationId = KICK_ANIM_ID
+        local ok, trackOrError = pcall(function()
+            local track = animator:LoadAnimation(animation)
+            game:GetService("ContentProvider"):PreloadAsync({ animation })
+            local started = os.clock()
+            while track.Length <= 0 and os.clock() - started < 5 do
+                if generation ~= kickGeneration then break end
+                task.wait(0.05)
+            end
+            if track.Length <= 0 then
+                error("AnimationTrack.Length sigue en 0; asset no disponible o no compatible")
+            end
+            return track
+        end)
+
+        if generation ~= kickGeneration or not char.Parent or hum.Health <= 0
+            or animator.Parent ~= hum then
+            if ok and trackOrError then pcall(function() trackOrError:Destroy() end) end
+            pcall(function() animation:Destroy() end)
+            return
+        end
+
+        kickLoading = false
+        if not ok or not trackOrError then
+            kickFailed = true
+            pcall(function() animation:Destroy() end)
+            reportKickFailure(trackOrError)
+            return
+        end
+
+        kickAnimation = animation
+        kickTrack = trackOrError
+        kickTrack.Priority = Enum.AnimationPriority.Action4
+        kickTrack.Looped = true
+        local played, playError = pcall(function() kickTrack:Play(0.12, 1, 1) end)
+        if not played then
+            kickFailed = true
+            reportKickFailure(playError)
+            stopKick()
+        end
+    end)
 end
 
 local function resolveTarget()
@@ -208,6 +275,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 LP.CharacterAdded:Connect(function(char)
+    stopKick()
     char:WaitForChild("HumanoidRootPart", 5)
     if S.FlingActive and S.FlingNoclip ~= false then
         local hrp = char:FindFirstChild("HumanoidRootPart")
