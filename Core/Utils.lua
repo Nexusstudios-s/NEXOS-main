@@ -2662,13 +2662,17 @@ end
 -- cientifica con tostring() (100885450736160 -> "1.0088545073616e+14") y el asset fallaba.
 -- Slots: Idle = quieto (flotando), Move = moviendose, Fast = Shift / sprint.
 local FLIGHT_ANIM_SETS = {
-    -- Paquete de animacion de vuelo (catalogo): inactiva, caminata y carrera.
-    ["Flight Pack"] = { Idle = "125352493738079", Move = "83549282405082", Fast = "100885450736160" },
+    -- Paquete de animacion de vuelo nuevo (catalogo): inactiva, carrera, salto (subir) y caida (bajar).
+    -- No trae caminata: al moverte normal usa la caminata del paquete clasico.
+    ["Flight Pack"] = { Idle = "105671242944240", Move = "83549282405082", Fast = "83523027890890",
+                        Up = "128004435284622", Down = "79320753960497" },
+    -- Primer paquete (inactiva, caminata y carrera).
+    ["Flight Pack Classic"] = { Idle = "125352493738079", Move = "83549282405082", Fast = "100885450736160" },
     -- Original (Levitation de Roblox).
     ["Levitation"]  = { Idle = "616006778", Move = "616006778", Fast = "616008087" },
 }
 local FLIGHT_ANIM_FALLBACK_SET = "Levitation"
-Utils.FlightAnimSetNames = { "Flight Pack", "Levitation", "Off" }
+Utils.FlightAnimSetNames = { "Flight Pack", "Flight Pack Classic", "Levitation", "Off" }
 
 local flightTracks = {}            -- assetId(string) -> AnimationTrack ya cargado
 local flightResolved = {}          -- assetId(string) -> AnimationId que si funciono (se conserva entre sesiones)
@@ -2680,6 +2684,7 @@ local flightAnimateScript
 local flightAnimateWasEnabled
 local flightAnimationGeneration = 0
 local flightWarned = false
+local flightVertical            -- nil / "Up" / "Down" (con histeresis para que no parpadee)
 
 local function setFlightAnimateEnabled(enabled)
     if enabled then
@@ -2712,6 +2717,7 @@ function Utils.stopFlightAnimation()
     flightAnimationAnimator = nil
     activeFlightAnimation = nil
     flightWarned = false
+    flightVertical = nil
     setFlightAnimateEnabled(true)
 end
 
@@ -2843,12 +2849,30 @@ function Utils.setFlightAnimationState(character, humanoid, moving, fast)
         flightAnimationAnimator = animator
     end
 
-    local slot = fast and "Fast" or (moving and "Move" or "Idle")
+    -- Subir / bajar: se detecta por la velocidad vertical (salto y caida del paquete).
+    local root = character:FindFirstChild("HumanoidRootPart")
+    local vy, hspeed = 0, 0
+    if root then
+        local v = root.AssemblyLinearVelocity
+        vy = v.Y
+        hspeed = Vector3.new(v.X, 0, v.Z).Magnitude
+    end
+    if flightVertical == "Up" then
+        if vy < 6 then flightVertical = nil end
+    elseif flightVertical == "Down" then
+        if vy > -6 then flightVertical = nil end
+    else
+        if vy > 14 and vy > hspeed * 0.6 then flightVertical = "Up"
+        elseif vy < -14 and -vy > hspeed * 0.6 then flightVertical = "Down" end
+    end
+
+    local slot = fast and "Fast" or flightVertical or (moving and "Move" or "Idle")
     local set = FLIGHT_ANIM_SETS[setName] or FLIGHT_ANIM_SETS["Flight Pack"]
     local fallbackSet = FLIGHT_ANIM_SETS[FLIGHT_ANIM_FALLBACK_SET]
 
-    local wanted = set[slot]
-    if flightFailed[wanted] then wanted = fallbackSet[slot] end
+    -- si el set no tiene ese slot (Up/Down), usa la de movimiento
+    local wanted = set[slot] or set.Move
+    if flightFailed[wanted] then wanted = fallbackSet[slot] or fallbackSet.Move end
     if flightFailed[wanted] then
         -- ni siquiera la de respaldo funciona: se devuelven las animaciones normales
         if not flightWarned then
