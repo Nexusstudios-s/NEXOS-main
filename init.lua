@@ -233,6 +233,7 @@ local Modules = {
     "Modules/Player/AntiAFK",
     "Modules/Player/AutoRejoin",
     "Modules/Player/SpectateFreecam",
+    "Modules/Player/PlayerHub",
     "Modules/Player/HatDrop",
     "Modules/Player/ReturnByDeath",
     "Modules/Player/PlayerChecker",
