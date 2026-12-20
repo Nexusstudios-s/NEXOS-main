@@ -2286,21 +2286,39 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         barCorner.CornerRadius = UDim.new(1, 0)
         barCorner.Parent = accentBar
 
-        local logo = Instance.new("TextLabel")
+        -- Logo real de NEXOS (imagen del pingüino con corona).
+        -- El archivo se incluye en NexOs_Assets/logo_web.png dentro del ZIP.
+        local logo = Instance.new("ImageLabel")
         logo.Name = "Logo"
-        logo.Size = UDim2.fromOffset(25, 25)
-        logo.Position = UDim2.fromOffset(16, 13)
-        logo.BackgroundColor3 = accent
-        logo.BackgroundTransparency = 0.08
+        logo.Size = UDim2.fromOffset(34, 34)
+        logo.Position = UDim2.fromOffset(10, 9)
+        logo.BackgroundTransparency = 1
         logo.BorderSizePixel = 0
-        logo.Font = Enum.Font.GothamBlack
-        logo.Text = "N"
-        logo.TextSize = 16
-        logo.TextColor3 = Color3.fromRGB(8, 14, 22)
+        logo.Image = ""
+        logo.ImageColor3 = Color3.new(1, 1, 1)
+        logo.ScaleType = Enum.ScaleType.Fit
         logo.Parent = card
-        local logoCorner = Instance.new("UICorner")
-        logoCorner.CornerRadius = UDim.new(0, 7)
-        logoCorner.Parent = logo
+
+        -- Los ejecutores no comparten todos la misma función/ruta de assets.
+        -- Probamos la ruta incluida en el proyecto y una ruta raíz de respaldo.
+        local assetLoader = getcustomasset or getsynasset
+        if type(assetLoader) == "function" then
+            local assetPaths = {"NexOs_Assets/logo_web.png", "logo_web.png"}
+            for _, assetPath in ipairs(assetPaths) do
+                local exists = true
+                if type(isfile) == "function" then
+                    local okFile, fileExists = pcall(isfile, assetPath)
+                    exists = okFile and fileExists == true
+                end
+                if exists then
+                    local okAsset, assetUri = pcall(assetLoader, assetPath)
+                    if okAsset and type(assetUri) == "string" and assetUri ~= "" then
+                        logo.Image = assetUri
+                        break
+                    end
+                end
+            end
+        end
 
         local title = Instance.new("TextLabel")
         title.Name = "Brand"
