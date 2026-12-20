@@ -2663,9 +2663,10 @@ end
 -- Slots: Idle = quieto (flotando), Move = moviendose, Fast = Shift / sprint.
 local FLIGHT_ANIM_SETS = {
     -- Paquete de animacion de vuelo nuevo (catalogo): inactiva, carrera, salto (subir) y caida (bajar).
-    -- No trae caminata: al moverte normal usa la caminata del paquete clasico.
-    ["Flight Pack"] = { Idle = "105671242944240", Move = "83549282405082", Fast = "83523027890890",
-                        Up = "128004435284622", Down = "79320753960497" },
+    -- No trae caminata: al moverte normal usa la carrera a menor velocidad (Speeds).
+    ["Flight Pack"] = { Idle = "105671242944240", Move = "83523027890890", Fast = "83523027890890",
+                        Up = "128004435284622", Down = "79320753960497",
+                        Speeds = { Move = 0.85, Fast = 1.25 } },
     -- Primer paquete (inactiva, caminata y carrera).
     ["Flight Pack Classic"] = { Idle = "125352493738079", Move = "83549282405082", Fast = "100885450736160" },
     -- Original (Levitation de Roblox).
@@ -2685,6 +2686,9 @@ local flightAnimateWasEnabled
 local flightAnimationGeneration = 0
 local flightWarned = false
 local flightVertical            -- nil / "Up" / "Down" (con histeresis para que no parpadee)
+local flightActiveSpeed
+local flightLastPos, flightLastTime
+local flightNotified = {}
 
 local function setFlightAnimateEnabled(enabled)
     if enabled then
@@ -2718,6 +2722,9 @@ function Utils.stopFlightAnimation()
     activeFlightAnimation = nil
     flightWarned = false
     flightVertical = nil
+    flightActiveSpeed = nil
+    flightLastPos, flightLastTime = nil, nil
+    table.clear(flightNotified)
     setFlightAnimateEnabled(true)
 end
 
@@ -2811,6 +2818,10 @@ local function loadFlightTrackAsync(animator, character, humanoid, assetId)
         if not track then
             flightFailed[assetId] = true
             warn("[NEXOS] No se pudo cargar la animacion de vuelo " .. assetId)
+            if Utils.notify and not flightNotified[assetId] then
+                flightNotified[assetId] = true
+                pcall(Utils.notify, "Animacion de vuelo no cargo: " .. assetId)
+            end
             return
         end
 
@@ -2849,24 +2860,39 @@ function Utils.setFlightAnimationState(character, humanoid, moving, fast)
         flightAnimationAnimator = animator
     end
 
-    -- Subir / bajar: se detecta por la velocidad vertical (salto y caida del paquete).
+    -- Subir / bajar: por teclas (Espacio / Ctrl / C / botones moviles) y, ademas, por el
+    -- movimiento real del personaje (velocidad o cambio de posicion), asi funciona con
+    -- cualquier tipo de vuelo (BodyVelocity o CFrame).
+    local UIS = game:GetService("UserInputService")
     local root = character:FindFirstChild("HumanoidRootPart")
     local vy, hspeed = 0, 0
     if root then
         local v = root.AssemblyLinearVelocity
         vy = v.Y
         hspeed = Vector3.new(v.X, 0, v.Z).Magnitude
+        local now = os.clock()
+        if flightLastPos and flightLastTime and now > flightLastTime then
+            local dt = now - flightLastTime
+            local d = (root.Position - flightLastPos) / dt
+            if math.abs(d.Y) > math.abs(vy) then vy = d.Y end
+            local h2 = Vector3.new(d.X, 0, d.Z).Magnitude
+            if h2 > hspeed then hspeed = h2 end
+        end
+        flightLastPos, flightLastTime = root.Position, now
     end
-    if flightVertical == "Up" then
-        if vy < 6 then flightVertical = nil end
-    elseif flightVertical == "Down" then
-        if vy > -6 then flightVertical = nil end
-    else
-        if vy > 14 and vy > hspeed * 0.6 then flightVertical = "Up"
-        elseif vy < -14 and -vy > hspeed * 0.6 then flightVertical = "Down" end
-    end
+    local typing = UIS:GetFocusedTextBox() ~= nil
+    local upKey = not typing and (UIS:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp == true)
+    local downKey = not typing and (UIS:IsKeyDown(Enum.KeyCode.LeftControl) or UIS:IsKeyDown(Enum.KeyCode.C) or State.mobileFlyDown == true)
+    if upKey and downKey then upKey, downKey = false, false end
 
-    local slot = fast and "Fast" or flightVertical or (moving and "Move" or "Idle")
+    local vertical
+    if upKey or vy > 14 then vertical = "Up"
+    elseif downKey or vy < -14 then vertical = "Down" end
+    -- si vas rapido hacia adelante a la vez que subes, manda la animacion de avance
+    if vertical and hspeed > 12 then vertical = nil end
+    flightVertical = vertical
+
+    local slot = flightVertical or (fast and "Fast" or (moving and "Move" or "Idle"))
     local set = FLIGHT_ANIM_SETS[setName] or FLIGHT_ANIM_SETS["Flight Pack"]
     local fallbackSet = FLIGHT_ANIM_SETS[FLIGHT_ANIM_FALLBACK_SET]
 
@@ -2883,10 +2909,16 @@ function Utils.setFlightAnimationState(character, humanoid, moving, fast)
         return
     end
 
+    local speed = (set.Speeds and set.Speeds[slot]) or 1
     local track = flightTracks[wanted]
     if track then
         if activeFlightAnimation ~= wanted or not track.IsPlaying then
             activateFlightTrack(wanted)
+            flightActiveSpeed = nil
+        end
+        if flightActiveSpeed ~= speed then
+            flightActiveSpeed = speed
+            pcall(function() track:AdjustSpeed(speed) end)
         end
         return
     end
