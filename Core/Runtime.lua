@@ -1067,10 +1067,19 @@ local flingKickCooldown = setmetatable({}, { __mode = "k" })   -- [Player] = os.
 -- Golpe "sin giro": te pega al objetivo SOLO en posición (no copia su rotación), mirando hacia él y
 -- siempre derecho. El impacto sale de la velocidad LINEAL (hacia el objetivo y hacia arriba); la
 -- velocidad angular queda en 0 para que tu personaje no gire y se vea la animación de patada.
+-- Una posicion es segura si es un numero real, no esta absurdamente lejos y no esta cerca del vacio.
+-- (Teletransportarte a un objetivo que ya salio volando / cayo al vacio / tiene NaN te mata al instante.)
+local function flingPosIsSafe(p)
+    if p ~= p or p.Magnitude > 100000 then return false end
+    return p.Y > (Workspace.FallenPartsDestroyHeight + 80)
+end
+
 local function flingKickAt(myHRP, targetHRP, behindStuds)
     local power = tonumber(S.FlingKickPower) or 25000
     local tp = targetHRP.Position
     local pos = (targetHRP.CFrame * CFrame.new(0, 0, behindStuds)).Position
+    if not flingPosIsSafe(pos) or not flingPosIsSafe(tp) then return end
+    State.flingKickTargetName = targetHRP.Parent and targetHRP.Parent.Name or "?"
     local flatDir = Vector3.new(tp.X - pos.X, 0, tp.Z - pos.Z)
     if flatDir.Magnitude < 0.05 then
         local lv = myHRP.CFrame.LookVector
@@ -1717,7 +1726,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                         local hum = c and c:FindFirstChildOfClass("Humanoid")
                         if hrp and hum and hum.Health > 0 and (flingKickCooldown[p] or 0) <= now then
                             local d = (hrp.Position - myHRP.Position).Magnitude
-                            if d <= reach and (not bestDist or d < bestDist) then bestPlayer, bestHRP, bestDist = p, hrp, d end
+                            if d <= reach and flingPosIsSafe(hrp.Position) and (not bestDist or d < bestDist) then bestPlayer, bestHRP, bestDist = p, hrp, d end
                         end
                     end
                     if bestPlayer then

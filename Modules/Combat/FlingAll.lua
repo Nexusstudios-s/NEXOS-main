@@ -34,6 +34,8 @@ if S.FlingSpinless == nil then S.FlingSpinless = true end
 if S.FlingReach == nil then S.FlingReach = 9 end
 if S.FlingKickPower == nil then S.FlingKickPower = 25000 end
 if S.FlingSafeKick == nil then S.FlingSafeKick = true end
+if S.FlingShield == nil then S.FlingShield = true end
+if S.FlingAutoPower == nil then S.FlingAutoPower = true end
 
 local kickTrack = nil
 local kickLoading = false
@@ -191,6 +193,102 @@ local function playKick()
     end)
 end
 
+-- ============ Escudo anti-muerte + reporte de muerte ============
+local Workspace = game:GetService("Workspace")
+local shieldHum, shieldOrig = nil, nil
+
+local function releaseShield()
+    local hum, orig = shieldHum, shieldOrig
+    shieldHum, shieldOrig = nil, nil
+    if hum and orig and hum.Parent then
+        pcall(function()
+            hum.RequiresNeck = orig.neck
+            hum.BreakJointsOnDeath = orig.breakJoints
+            hum:SetStateEnabled(Enum.HumanoidStateType.Dead, orig.dead)
+        end)
+    end
+end
+
+-- Mientras Fling All esta activo: el cuello no mata, no se rompen las juntas y el cliente no entra en estado "Dead".
+local function applyShield(hum)
+    if not hum or shieldHum == hum then return end
+    releaseShield()
+    shieldHum = hum
+    local okDead, deadEnabled = pcall(function() return hum:GetStateEnabled(Enum.HumanoidStateType.Dead) end)
+    shieldOrig = {
+        neck = hum.RequiresNeck,
+        breakJoints = hum.BreakJointsOnDeath,
+        dead = (not okDead) or deadEnabled,
+    }
+    pcall(function()
+        hum.RequiresNeck = false
+        hum.BreakJointsOnDeath = false
+        hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+    end)
+end
+
+local function lowerKickPower()
+    local cur = tonumber(S.FlingKickPower) or 25000
+    local new = math.max(5000, math.floor(cur * 0.5 / 1000 + 0.5) * 1000)
+    if new < cur then
+        S.FlingKickPower = new
+        saveConfig()
+        pcall(notify, "Bajé la potencia del golpe a " .. (new / 1000) .. " (el slider se actualiza al reabrir). Sube si no te mata.", Color3.fromRGB(235, 169, 75))
+    end
+end
+
+-- Dice QUE te mato, para dejar de adivinar. Sale en la consola (F9) y como aviso.
+local function reportDeath(hum, drops)
+    local char = hum.Parent
+    local hrp = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso"))
+    local sinceKick = State.flingKickPulse and (os.clock() - State.flingKickPulse) or nil
+    local related = sinceKick ~= nil and sinceKick < 1.5
+    local causes = {}
+
+    local last = drops[#drops]
+    local oneShot = last and last.to <= 0 and last.from >= math.min(hum.MaxHealth, 100) * 0.5
+    if oneShot then
+        table.insert(causes, string.format("tu vida bajo de %d a 0 de golpe: lo hizo el SERVIDOR (dano por velocidad/caida, anticheat o zona de muerte)", math.floor(last.from)))
+    end
+    if hrp and hrp.Position.Y <= Workspace.FallenPartsDestroyHeight + 10 then
+        table.insert(causes, string.format("caiste al vacio (Y=%.0f)", hrp.Position.Y))
+    end
+    if char and (not char:FindFirstChild("Head") or not char:FindFirstChild("Neck", true)) then
+        table.insert(causes, "se rompio el cuello/cabeza")
+    end
+    if related then
+        table.insert(causes, string.format("paso %.2fs despues de la patada (objetivo: %s, potencia %s)",
+            sinceKick, tostring(State.flingKickTargetName or "?"), tostring(S.FlingKickPower)))
+    end
+    if #causes == 0 then table.insert(causes, "causa no identificada") end
+
+    local text = table.concat(causes, " | ")
+    warn("[NEXOS FlingAll] Moriste: " .. text)
+    pcall(notify, "Moriste: " .. text, Color3.fromRGB(218, 38, 38))
+    if related and S.FlingAutoPower ~= false then lowerKickPower() end
+end
+
+local watchedHum = nil
+local function watchDeath(hum)
+    if not hum or watchedHum == hum then return end
+    watchedHum = hum
+    local last = hum.Health
+    local drops = {}
+    local reported = false
+    hum.HealthChanged:Connect(function(h)
+        if h < last then
+            table.insert(drops, { t = os.clock(), from = last, to = h })
+            if #drops > 6 then table.remove(drops, 1) end
+        end
+        last = h
+        if h <= 0 and not reported then
+            reported = true
+            local recent = State.flingKickPulse and (os.clock() - State.flingKickPulse) < 3
+            if S.FlingAllActive or recent then reportDeath(hum, drops) end
+        end
+    end)
+end
+
 -- ============ Modulo ============
 registerModule("Combat", "Fling All", 20, 50, true, S.FlingAllActive, function(v)
     S.FlingAllActive = v
@@ -203,8 +301,14 @@ registerModule("Combat", "Fling All", 20, 50, true, S.FlingAllActive, function(v
         local modWalk = moduleButtons and moduleButtons["Walk Fling"]
         if modWalk and modWalk.SetActive then modWalk.SetActive(false) end
         task.spawn(playKick)
+        if S.FlingShield ~= false then
+            local c = LP.Character
+            local h = c and c:FindFirstChildOfClass("Humanoid")
+            if h then applyShield(h); watchDeath(h) end
+        end
     else
         stopKick()
+        releaseShield()
         flingAllTarget = nil
         task.spawn(function() local hrp = getHRP(); if hrp then hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero; if S.LastSafePosition then hrp.CFrame = S.LastSafePosition end; task.wait(0.05); if hrp:IsDescendantOf(game) then hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero end end end)
     end
@@ -220,6 +324,15 @@ end, function(drawer)
     end)
     addToggleOption(drawer, "Anti-muerte (golpe seguro)", S.FlingSafeKick ~= false, function(v)
         S.FlingSafeKick = v
+        saveConfig()
+    end)
+    addToggleOption(drawer, "Escudo anti-muerte", S.FlingShield ~= false, function(v)
+        S.FlingShield = v
+        if not v then releaseShield() end
+        saveConfig()
+    end)
+    addToggleOption(drawer, "Bajar potencia si muero", S.FlingAutoPower ~= false, function(v)
+        S.FlingAutoPower = v
         saveConfig()
     end)
     addSliderOption(drawer, "Alcance (studs)", 4, 20, S.FlingReach or 9, function(v)
@@ -241,10 +354,15 @@ end, false)
 task.spawn(function()
     while true do
         task.wait(0.5)
+        local c = LP.Character
+        local h = c and c:FindFirstChildOfClass("Humanoid")
+        if h then watchDeath(h) end
         if not S.FlingAllActive then
             if kickTrack or kickLoading then stopKick() end
-        elseif S.FlingAnim ~= false and not kickTrack then
-            playKick()
+            if shieldHum then releaseShield() end
+        else
+            if h and S.FlingShield ~= false then applyShield(h) end
+            if S.FlingAnim ~= false and not kickTrack then playKick() end
         end
     end
 end)
