@@ -201,18 +201,7 @@ registerModule("Combat", "Fling All", 20, 50, true, S.FlingAllActive, function(v
     else
         stopKick()
         flingAllTarget = nil
-        task.spawn(function()
-            local hrp = getHRP()
-            if hrp then
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
-                task.wait(0.05)
-                if hrp:IsDescendantOf(game) then
-                    hrp.AssemblyLinearVelocity = Vector3.zero
-                    hrp.AssemblyAngularVelocity = Vector3.zero
-                end
-            end
-        end)
+        task.spawn(function() local hrp = getHRP(); if hrp then hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero; if S.LastSafePosition then hrp.CFrame = S.LastSafePosition end; task.wait(0.05); if hrp:IsDescendantOf(game) then hrp.AssemblyLinearVelocity = Vector3.zero; hrp.AssemblyAngularVelocity = Vector3.zero end end end)
     end
     saveConfig()
 end, function(drawer)
