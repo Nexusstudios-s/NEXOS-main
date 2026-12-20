@@ -330,7 +330,85 @@ end
 
 local networkTagsPool = State.networkTagsPool
 
-local function updateESPAndAimbot()
+-- ===== Aim core: camera method + mouse method (works in first person) =====
+-- Many first-person games (and Roblox first person itself) rebuild the camera from their own
+-- rotation state every frame, so writing Camera.CFrame gets overwritten. Moving the real mouse
+-- (mousemoverel) feeds the game's own input, so it works in first person and custom cameras.
+local aimAccX, aimAccY = 0, 0
+
+local function aimSmoothAlpha(smooth, dt)
+    local sm = math.max(tonumber(smooth) or 1, 1)
+    if sm <= 1 then return 1 end
+    dt = math.clamp(tonumber(dt) or (1 / 60), 1 / 240, 0.1)
+    -- Same feel as the old Lerp(1/sm) at 60 FPS, but independent of the frame rate.
+    return 1 - (1 - 1 / sm) ^ (dt * 60)
+end
+
+local function aimIsFirstPerson(cam)
+    local ok, dist = pcall(function() return (cam.CFrame.Position - cam.Focus.Position).Magnitude end)
+    return ok and dist < 1.6
+end
+
+local function aimResolveMethod(cam)
+    local method = S.AimbotMethod or "Auto"
+    local canMouse = type(mousemoverel) == "function"
+    if method == "Camera" or not canMouse then return "Camera" end
+    if method == "Mouse" then return "Mouse" end
+    if aimIsFirstPerson(cam) or cam.CameraType == Enum.CameraType.Scriptable
+        or UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+        return "Mouse"
+    end
+    return "Camera"
+end
+
+local function aimWorldPosition(part)
+    local pos = part.Position
+    local prediction = tonumber(S.AimbotPrediction) or 0
+    if prediction > 0 then
+        local ok, vel = pcall(function() return part.AssemblyLinearVelocity end)
+        if ok and vel then pos = pos + vel * (prediction / 1000) end
+    end
+    return pos
+end
+
+local function aimAt(part, smooth, dt)
+    local cam = Camera
+    if not (part and part.Parent and cam) then return false end
+    local pos = aimWorldPosition(part)
+    local alpha = aimSmoothAlpha(smooth, dt)
+
+    if aimResolveMethod(cam) == "Mouse" then
+        local sp = cam:WorldToViewportPoint(pos)
+        if sp.Z <= 0 then return false end
+        local vp = cam.ViewportSize
+        local dx, dy = sp.X - vp.X * 0.5, sp.Y - vp.Y * 0.5
+        if math.abs(dx) < 1 and math.abs(dy) < 1 then return true end
+        -- Screen pixels -> mouse pixels using Roblox's own camera sensitivity.
+        local focal = (vp.Y * 0.5) / math.tan(math.rad(cam.FieldOfView) * 0.5)
+        local sens = 1
+        pcall(function() sens = tonumber(UserInputService.MouseDeltaSensitivity) or 1 end)
+        if sens <= 0 then sens = 1 end
+        local invertY = 1
+        pcall(function()
+            invertY = UserSettings():GetService("UserGameSettings"):GetCameraYInvertValue()
+        end)
+        local mx = dx * alpha / (focal * 0.002 * math.pi * sens)
+        local my = dy * alpha / (focal * 0.0015 * math.pi * sens) * invertY
+        mx, my = math.clamp(mx, -300, 300), math.clamp(my, -300, 300)
+        -- mousemoverel only takes whole pixels: keep the remainder for the next frame.
+        aimAccX = aimAccX + mx
+        aimAccY = aimAccY + my
+        local ix = aimAccX >= 0 and math.floor(aimAccX) or math.ceil(aimAccX)
+        local iy = aimAccY >= 0 and math.floor(aimAccY) or math.ceil(aimAccY)
+        aimAccX, aimAccY = aimAccX - ix, aimAccY - iy
+        if ix ~= 0 or iy ~= 0 then pcall(mousemoverel, ix, iy) end
+    else
+        cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, pos), alpha)
+    end
+    return true
+end
+
+local function updateESPAndAimbot(dt)
     if not State.uiRunning then return end
     -- CurrentCamera changes on respawn/camera mode switches; always use the live camera.
     Camera = (Workspace and Workspace.CurrentCamera) or Services.Camera or Camera
@@ -367,14 +445,16 @@ local function updateESPAndAimbot()
         end
     end
 
+    local aimedThisFrame = false
     if S.AimbotActive and aimbotPressed then
         local targetPart = getAimbotTarget()
-        if targetPart then local goalCF = CFrame.new(Camera.CFrame.Position, targetPart.Position); local sm = math.max(S.AimbotSmooth, 1); Camera.CFrame = Camera.CFrame:Lerp(goalCF, 1 / sm) end
+        if targetPart and aimAt(targetPart, S.AimbotSmooth, dt) then aimedThisFrame = true end
     end
     if S.AimlockActive then
         local targetPart = getAimbotTarget()
-        if targetPart then local goalCF = CFrame.new(Camera.CFrame.Position, targetPart.Position); local sm = math.max(S.AimlockSmooth, 1); Camera.CFrame = Camera.CFrame:Lerp(goalCF, 1 / sm) end
+        if targetPart and aimAt(targetPart, S.AimlockSmooth, dt) then aimedThisFrame = true end
     end
+    if not aimedThisFrame then aimAccX, aimAccY = 0, 0 end
 
     pcall(function()
         if S.TriggerbotActive and not UserInputService:GetFocusedTextBox() and not Utils.isMouseOverHubUI() then

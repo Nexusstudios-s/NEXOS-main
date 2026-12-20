@@ -3247,6 +3247,10 @@ Utils.isPartVisible = function(part, char)
     return result == nil
 end
 
+-- Random keeps the same part for a short time per target (it used to re-roll every
+-- frame, which made the aim jitter between head and torso).
+local aimRandomPick = setmetatable({}, {__mode = "k"})
+
 Utils.getAimbotTargetPart = function(char)
     if not char then return nil end
     local S = State.S
@@ -3256,11 +3260,39 @@ Utils.getAimbotTargetPart = function(char)
 
     if S.AimbotPart == "Head" then return head or torso or root end
     if S.AimbotPart == "Torso" then return torso or root or head end
+    if S.AimbotPart == "Closest" then
+        -- Part of the body that is closest to the crosshair right now.
+        local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
+        if cam then
+            local vp = cam.ViewportSize
+            local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+            local best, bestDist
+            for _, p in ipairs({head, torso, root}) do
+                if p and p:IsA("BasePart") then
+                    local sp = cam:WorldToViewportPoint(p.Position)
+                    if sp.Z > 0 then
+                        local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                        if not bestDist or d < bestDist then best, bestDist = p, d end
+                    end
+                end
+            end
+            if best then return best end
+        end
+        return head or torso or root
+    end
     if S.AimbotPart == "Random" then
+        local pick = aimRandomPick[char]
+        if pick and pick.part and pick.part.Parent and os.clock() - pick.t < 0.6 then
+            return pick.part
+        end
         local options = {}
         if head and head:IsA("BasePart") then table.insert(options, head) end
         if torso and torso:IsA("BasePart") then table.insert(options, torso) end
-        if #options > 0 then return options[math.random(1, #options)] end
+        if #options > 0 then
+            local chosen = options[math.random(1, #options)]
+            aimRandomPick[char] = { part = chosen, t = os.clock() }
+            return chosen
+        end
     end
     return head or torso or root
 end
@@ -3303,7 +3335,7 @@ Utils.getAimbotTarget = function()
 
     local center = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
     local radius = math.max(tonumber(S.AimbotFOV) or 120, 1)
-    local bestPart, bestScore = nil, radius
+    local bestPart, bestScore, bestModel = nil, math.huge, nil
     local candidates = {}
     local seen = {}
 
@@ -3344,16 +3376,23 @@ Utils.getAimbotTarget = function()
                     local screenPoint, onScreen = cam:WorldToViewportPoint(part.Position)
                     if onScreen and screenPoint.Z > 0 then
                         local screenDistance = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
-                        if screenDistance <= bestScore then
-                            local visible = true
-                            if S.AimbotVisibility then
-                                local ok, result = pcall(Utils.isPartVisible, part, character)
-                                visible = (not ok) or result == true
+                        if screenDistance <= radius then
+                            -- Sticky target: keep the current one unless another is clearly closer.
+                            local score = screenDistance
+                            if S.AimbotSticky ~= false and State.aimbotLastModel == character then
+                                score = score * 0.6
                             end
-                            if visible then
-                                -- Slightly prefer an already selected target to prevent flicker.
-                                bestScore = screenDistance
-                                bestPart = part
+                            if score <= bestScore then
+                                local visible = true
+                                if S.AimbotVisibility then
+                                    local ok, result = pcall(Utils.isPartVisible, part, character)
+                                    visible = (not ok) or result == true
+                                end
+                                if visible then
+                                    bestScore = score
+                                    bestPart = part
+                                    bestModel = character
+                                end
                             end
                         end
                     end
@@ -3362,6 +3401,7 @@ Utils.getAimbotTarget = function()
         end
     end
 
+    State.aimbotLastModel = bestModel
     return bestPart
 end
 
