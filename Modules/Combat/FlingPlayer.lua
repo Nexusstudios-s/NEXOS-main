@@ -330,12 +330,37 @@ end, function(drawer)
     end
 end, false)
 
+-- Anti-pegado: apaga la colision de TODAS las partes (tuyas y del objetivo, solo en tu cliente).
+-- Roblox reactiva CanCollide de las extremidades en cada paso de fisica, por eso va en Stepped.
+local function noCollide(char)
+    if not char then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") and part.CanCollide then
+            part.CanCollide = false
+        end
+    end
+end
+
+RunService.Stepped:Connect(function()
+    if not S.FlingActive or S.FlingNoclip == false then return end
+    noCollide(LP.Character)
+    local target = S.FlingTarget
+    if target and target.Parent then noCollide(target.Character) end
+end)
+
 RunService.Heartbeat:Connect(function()
     if not S.FlingActive then return end
     local myHrp = getHRP()
     if not myHrp then return end
 
-    if S.FlingNoclip ~= false then myHrp.CanCollide = false end
+    if S.FlingNoclip ~= false then
+        myHrp.CanCollide = false
+        -- si el choque te lanza o te arrastra, se corta la velocidad
+        if myHrp.AssemblyLinearVelocity.Magnitude > 120 or myHrp.AssemblyAngularVelocity.Magnitude > 60 then
+            myHrp.AssemblyLinearVelocity = Vector3.zero
+            myHrp.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
 
     local hrp = resolveTarget()
     if not hrp then
