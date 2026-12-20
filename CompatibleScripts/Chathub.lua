@@ -1012,6 +1012,23 @@ local WindowFrame = Instance.new("Frame")
 WindowFrame.Name = "MainWindow"
 WindowFrame.Size = UDim2.new(0, 780, 0, 500)
 WindowFrame.Position = UDim2.new(0.5, -390, 0.5, -250)
+-- Movil (Android/iOS): la ventana de PC (780x500) ocupa toda la pantalla. Se ajusta al viewport.
+do
+    local cam = workspace.CurrentCamera
+    local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+    local uis = game:GetService("UserInputService")
+    Net.mobile = uis.TouchEnabled and (not uis.KeyboardEnabled or vp.X < 920) or false
+    Net.minW, Net.minH = 480, 320
+    if Net.mobile then
+        Net.minW, Net.minH = 400, 220
+        local w = math.clamp(math.floor(vp.X * 0.70), Net.minW, 700)
+        local h = math.clamp(math.floor(vp.Y * 0.72), Net.minH, 460)
+        w = math.min(w, math.max(260, math.floor(vp.X - 16)))
+        h = math.min(h, math.max(180, math.floor(vp.Y - 16)))
+        WindowFrame.Size = UDim2.fromOffset(w, h)
+        WindowFrame.Position = UDim2.new(0.5, -math.floor(w / 2), 0.5, -math.floor(h / 2))
+    end
+end
 WindowFrame.BackgroundColor3 = HubTheme.windowBg
 WindowFrame.BorderSizePixel = 0
 WindowFrame.ClipsDescendants = true
@@ -4127,6 +4144,7 @@ local visibilityTween
 local requestedVisible = WindowFrame.Visible
 local function setVisible(visible, onDone)
     requestedVisible = visible
+    if Net.onVisible then pcall(Net.onVisible, visible) end
     if visibilityTween then
         local old = visibilityTween
         visibilityTween = nil
@@ -4157,6 +4175,58 @@ end
 
 local function animateOpen() setVisible(true) end
 local function animateClose(onDone) setVisible(false, onDone) end
+
+-- Boton flotante "-" / "+" (solo movil): oculta o muestra la ventana del chat sin cerrar el modulo.
+do
+    if Net.mobile then
+        local btn = Instance.new("TextButton")
+        btn.Name = "ChatToggle"
+        btn.Size = UDim2.fromOffset(36, 36)
+        btn.Position = UDim2.new(1, -56, 0.5, -18)
+        btn.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+        btn.BackgroundTransparency = 0.1
+        btn.AutoButtonColor = false
+        btn.BorderSizePixel = 0
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 26
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.Text = requestedVisible and "-" or "+"
+        btn.ZIndex = 100
+        btn.Visible = true
+        btn.Parent = ScreenGui
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+        local st = Instance.new("UIStroke", btn)
+        st.Color = HubTheme.accent or Color3.fromRGB(141, 47, 196)
+        st.Thickness = 1.4
+        Net.toggleBtn = btn
+
+        Net.onVisible = function(visible)
+            if btn.Parent then btn.Text = visible and "-" or "+" end
+        end
+
+        local startPos, moved = nil, 0
+        bindPointer(btn, UserInputService, function()
+            startPos = btn.Position
+            moved = 0
+        end, function(_, delta)
+            moved = math.max(moved, math.abs(delta.X) + math.abs(delta.Y))
+            if moved < 8 then return end
+            local cam = workspace.CurrentCamera
+            local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+            local nx = startPos.X.Offset + delta.X
+            local ny = startPos.Y.Offset + delta.Y
+            -- se mantiene dentro de la pantalla
+            local ax = startPos.X.Scale * vp.X + nx
+            local ay = startPos.Y.Scale * vp.Y + ny
+            nx = nx + (math.clamp(ax, 4, vp.X - 40) - ax)
+            ny = ny + (math.clamp(ay, 4, vp.Y - 40) - ay)
+            btn.Position = UDim2.new(startPos.X.Scale, nx, startPos.Y.Scale, ny)
+        end, function(cancelled)
+            if cancelled or moved >= 8 then return end
+            setVisible(not requestedVisible)
+        end)
+    end
+end
 local shortcut = UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed or UserInputService:GetFocusedTextBox() then return end
     if input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.Insert then
@@ -4203,8 +4273,8 @@ do
         colorResizeDots(HubTheme.accent, 0)
     end, function(_, delta)
         if not resizing or minimized then return end
-        local width = math.clamp(startSize.X + delta.X, 480, 1920)
-        local height = math.clamp(startSize.Y + delta.Y, 320, 1080)
+        local width = math.clamp(startSize.X + delta.X, Net.minW or 480, 1920)
+        local height = math.clamp(startSize.Y + delta.Y, Net.minH or 320, 1080)
         WindowFrame.Size = UDim2.fromOffset(width, height)
         lastUnminimizedSize = WindowFrame.Size
     end, function()
@@ -4279,6 +4349,7 @@ _G.ChatHub_Cleanup = cleanupSelf
 ScreenGui.Destroying:Connect(function() if running then cleanupSelf(true) end end)
 
 _G.ChatHub_SetVisible = function(vis)
+    if Net.toggleBtn and Net.toggleBtn.Parent then Net.toggleBtn.Visible = vis and true or false end
     if WindowFrame and WindowFrame.Parent then
         if vis then
             animateOpen()
@@ -4291,6 +4362,7 @@ _G.ChatHub_Window = WindowFrame
 _G.ChatHub_ScreenGui = ScreenGui
 
 CloseBtn.MouseButton1Click:Connect(function()
+    if Net.toggleBtn and Net.toggleBtn.Parent then Net.toggleBtn.Visible = false end
     animateClose(function()
         if VH and VH.State and VH.State.S then
             VH.State.S.NetworkChat = false

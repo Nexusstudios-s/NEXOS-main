@@ -1728,7 +1728,7 @@ UI.relayoutCategoryWindows = function()
     end
     local panelDefs = {
         { panel = settingsPanel, w = 740, h = UI.Design.settingsHeight },
-        { panel = chatPanel, w = 680, h = 405 },
+        { panel = chatPanel, w = mobile and 470 or 680, h = mobile and 270 or 405 },
         { panel = bindsPanel, w = 740, h = 455 },
         { panel = tutorialPanel, w = 510, h = 332 }
     }
@@ -5852,7 +5852,7 @@ UI.InitializeUI = function()
     -- ========================================================================
     settingsPanel, settingsContent = createPanel("Settings", 740, UI.Design.settingsHeight, true)
     chatPanel, chatContent = createPanel("Network Chat & Server Users", State.networkPaused and 390 or 680, State.networkPaused and 180 or 405, true)
-    chatPanel:SetAttribute("MinResizeW", 360); chatPanel:SetAttribute("MinResizeH", 260)
+    chatPanel:SetAttribute("MinResizeW", isMobileDevice() and 320 or 360); chatPanel:SetAttribute("MinResizeH", isMobileDevice() and 200 or 260)
     bindsPanel, bindsContent = createPanel("Keybind Manager", 740, 455, true)
 
     -- ------------------------------------------------------------------------
