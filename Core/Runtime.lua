@@ -1059,6 +1059,25 @@ do
     end))
 end
 local flingAllTarget, flingAllTime = nil, 0
+
+-- Golpe "sin giro": te pega al objetivo SOLO en posición (no copia su rotación), mirando hacia él y
+-- siempre derecho. El impacto sale de la velocidad LINEAL (hacia el objetivo y hacia arriba); la
+-- velocidad angular queda en 0 para que tu personaje no gire y se vea la animación de patada.
+local function flingKickAt(myHRP, targetHRP, behindStuds)
+    local power = tonumber(S.FlingKickPower) or 25000
+    local tp = targetHRP.Position
+    local pos = (targetHRP.CFrame * CFrame.new(0, 0, behindStuds)).Position
+    local flatDir = Vector3.new(tp.X - pos.X, 0, tp.Z - pos.Z)
+    if flatDir.Magnitude < 0.05 then
+        local lv = myHRP.CFrame.LookVector
+        flatDir = Vector3.new(lv.X, 0, lv.Z)
+        if flatDir.Magnitude < 0.05 then flatDir = Vector3.new(0, 0, -1) end
+    end
+    flatDir = flatDir.Unit
+    myHRP.CFrame = CFrame.lookAt(pos, pos + flatDir)   -- solo yaw, nunca inclinado
+    myHRP.AssemblyLinearVelocity = flatDir * (power * 0.5) + Vector3.new(0, power, 0)
+    myHRP.AssemblyAngularVelocity = Vector3.zero
+end
 local lastFireTouchTime = 0
 local wasSelfFling = false
 local function releaseSelfFling()
@@ -1615,9 +1634,13 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 local targetHRP = targetChar and (targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("Torso") or targetChar.PrimaryPart)
                 local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
                 if targetHRP and targetHum and targetHum.Health > 0 then
-                    myHRP.CFrame = targetHRP.CFrame * CFrame.new(0, 0, 0.5)
-                    myHRP.AssemblyLinearVelocity = Vector3.new(0, 25000, 0)
-                    myHRP.AssemblyAngularVelocity = Vector3.new(0, 75000, 0)
+                    if S.FlingSpinless ~= false then
+                        flingKickAt(myHRP, targetHRP, 0.5)
+                    else
+                        myHRP.CFrame = targetHRP.CFrame * CFrame.new(0, 0, 0.5)
+                        myHRP.AssemblyLinearVelocity = Vector3.new(0, 25000, 0)
+                        myHRP.AssemblyAngularVelocity = Vector3.new(0, 75000, 0)
+                    end
                 else
                     if S.FlingContinuous ~= false then
                         myHRP.AssemblyLinearVelocity = Vector3.zero
@@ -1631,7 +1654,29 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 end
             end
         elseif S.FlingAllActive and myHRP then
-            if S.FlingAllSelf ~= false then
+            if S.FlingAllSelf ~= false and S.FlingSpinless ~= false then
+                -- SIN GIRO: camina normal; al acercarte a alguien (alcance) lo golpeas con la patada.
+                local reach = tonumber(S.FlingReach) or 9
+                local bestHRP, bestDist
+                for _, p in ipairs(Players:GetPlayers()) do
+                    local c = (p ~= LP) and p.Character
+                    local hrp = c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c.PrimaryPart)
+                    local hum = c and c:FindFirstChildOfClass("Humanoid")
+                    if hrp and hum and hum.Health > 0 then
+                        local d = (hrp.Position - myHRP.Position).Magnitude
+                        if d <= reach and (not bestDist or d < bestDist) then bestHRP, bestDist = hrp, d end
+                    end
+                end
+                if bestHRP then
+                    wasSelfFling = true
+                    flingKickAt(myHRP, bestHRP, 0.5)
+                elseif wasSelfFling then
+                    -- Sin objetivo: frena todo (también la velocidad horizontal) y vuelve a caminar normal.
+                    wasSelfFling = false
+                    myHRP.AssemblyLinearVelocity = Vector3.zero
+                    myHRP.AssemblyAngularVelocity = Vector3.zero
+                end
+            elseif S.FlingAllSelf ~= false then
                 -- SELF FLING anclado al suelo: gira fuerte pero no gana altura.
                 wasSelfFling = true
 
@@ -1664,8 +1709,12 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                     else targetHRP = nil end
                 end
                 if targetHRP then
-                    myHRP.CFrame = targetHRP.CFrame * CFrame.new(0, 0, 1)
-                    myHRP.AssemblyLinearVelocity = Vector3.new(0, 1000, 0); myHRP.AssemblyAngularVelocity = Vector3.new(0, 50000, 0)
+                    if S.FlingSpinless ~= false then
+                        flingKickAt(myHRP, targetHRP, 1)
+                    else
+                        myHRP.CFrame = targetHRP.CFrame * CFrame.new(0, 0, 1)
+                        myHRP.AssemblyLinearVelocity = Vector3.new(0, 1000, 0); myHRP.AssemblyAngularVelocity = Vector3.new(0, 50000, 0)
+                    end
                 end
             end
         elseif wasSelfFling then

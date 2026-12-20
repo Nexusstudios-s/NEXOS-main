@@ -12,6 +12,7 @@ local getHRP = Utils.getHRP
 local notify = Utils.notify
 local registerModule = UI.registerModule
 local addToggleOption = UI.addToggleOption
+local addSliderOption = UI.addSliderOption
 
 local saveConfig = VH.Config.saveConfig
 
@@ -29,6 +30,9 @@ local KICK_FALLBACK_IDS = {
 local kickResolvedId = nil -- ID que si funciono: la proxima vez se usa directo
 
 S.FlingAnim = S.FlingAnim ~= false
+if S.FlingSpinless == nil then S.FlingSpinless = true end
+if S.FlingReach == nil then S.FlingReach = 9 end
+if S.FlingKickPower == nil then S.FlingKickPower = 25000 end
 
 local kickTrack = nil
 local kickLoading = false
@@ -207,6 +211,18 @@ registerModule("Combat", "Fling All", 20, 50, true, S.FlingAllActive, function(v
 end, function(drawer)
     addToggleOption(drawer, "Fling Noclip", S.FlingNoclip ~= false, function(v)
         S.FlingNoclip = v
+        saveConfig()
+    end)
+    addToggleOption(drawer, "Impacto sin giro", S.FlingSpinless ~= false, function(v)
+        S.FlingSpinless = v
+        saveConfig()
+    end)
+    addSliderOption(drawer, "Alcance (studs)", 4, 20, S.FlingReach or 9, function(v)
+        S.FlingReach = v
+        saveConfig()
+    end)
+    addSliderOption(drawer, "Potencia del golpe", 5, 50, math.round((S.FlingKickPower or 25000) / 1000), function(v)
+        S.FlingKickPower = v * 1000
         saveConfig()
     end)
     addToggleOption(drawer, "Animación de patada", S.FlingAnim ~= false, function(v)
