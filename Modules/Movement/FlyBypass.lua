@@ -287,6 +287,7 @@ local function startFlightV2()
     if char and hum then
         setHumanoidFlightStates(hum, true)
         bindAntiFallAnimation(char, hum)
+        if Utils.playFlightAnimation then Utils.playFlightAnimation(char, hum) end
     end
 
     steppedConn = RunService.Stepped:Connect(function()
@@ -378,6 +379,7 @@ local function startFlightV2()
                 if newHum then
                     setHumanoidFlightStates(newHum, true)
                     bindAntiFallAnimation(newChar, newHum)
+                    if Utils.playFlightAnimation then Utils.playFlightAnimation(newChar, newHum) end
                 end
             end)
         end
@@ -387,6 +389,7 @@ end
 
 local function cleanupAll()
     stopFlightV2()
+    if Utils.stopFlightAnimation then Utils.stopFlightAnimation() end
     local char, hum, hrp = getCharacterParts()
     if hum and not S.Fly and not S.AirSwim and not S.HeadSitActive then
         hum.PlatformStand = false

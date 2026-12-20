@@ -2650,10 +2650,50 @@ Utils.updateFlyVelocity = function()
     bv.Velocity = (dir.Magnitude > 0) and (dir.Unit * S.FlySpeed) or Vector3.zero; bg.CFrame = cf
 end
 
+local flightAnimationIds = { "rbxassetid://616006778", "rbxassetid://616008087" }
+local flightAnimationTracks = {}
+local flightAnimationAnimator
+
+function Utils.stopFlightAnimation()
+    for _, track in ipairs(flightAnimationTracks) do
+        pcall(function() track:Stop(0.2); track:Destroy() end)
+    end
+    table.clear(flightAnimationTracks)
+    flightAnimationAnimator = nil
+end
+
+function Utils.playFlightAnimation(character, humanoid)
+    Utils.stopFlightAnimation()
+    character = character or (Utils.getChar and Utils.getChar())
+    humanoid = humanoid or (character and character:FindFirstChildOfClass("Humanoid"))
+    if not character or not humanoid then return end
+
+    local animator = humanoid:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = humanoid
+    end
+    flightAnimationAnimator = animator
+
+    for index, animationId in ipairs(flightAnimationIds) do
+        local animation = Instance.new("Animation")
+        animation.AnimationId = animationId
+        local ok, track = pcall(function() return animator:LoadAnimation(animation) end)
+        animation:Destroy()
+        if ok and track then
+            track.Priority = (index == 1) and Enum.AnimationPriority.Action4 or Enum.AnimationPriority.Action
+            track.Looped = true
+            pcall(function() track:Play(0.2, index == 1 and 1 or 0.65, 1) end)
+            table.insert(flightAnimationTracks, track)
+        end
+    end
+end
+
 local flySession
 local function releaseFly()
     local session = flySession
     flySession = nil
+    Utils.stopFlightAnimation()
     if not session then return end
     if session.velocity then session.velocity:Destroy() end
     if session.gyro then session.gyro:Destroy() end
@@ -2671,6 +2711,7 @@ Utils.flyOn = function()
     if not char or not hrp or not hum then return end
     flySession = {hum = hum, previous = hum.PlatformStand}
     if wallHum == hum then flySession.previous = wallPrevious end
+    Utils.playFlightAnimation(char, hum)
     hum.PlatformStand = true
     pcall(function() if hrp:FindFirstChild("VoidFlyBV") then hrp.VoidFlyBV:Destroy() end; if hrp:FindFirstChild("VoidFlyBG") then hrp.VoidFlyBG:Destroy() end end)
     local bv = Instance.new("BodyVelocity"); flySession.velocity = bv; bv.Name = "VoidFlyBV"; bv.MaxForce = Vector3.new(9e9, 9e9, 9e9); bv.Velocity = Vector3.zero; bv.Parent = hrp

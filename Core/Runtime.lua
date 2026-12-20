@@ -2128,12 +2128,27 @@ local function hookPlayerCharacter(p)
         destroyESP(p)
         if Utils.removeOverhead then pcall(Utils.removeOverhead, p) end
     end)
+    local function createPlayerOverheadWhenReady(char)
+        if not S.OverheadInfo or not Utils.createOverhead then return end
+        task.spawn(function()
+            local head = char:FindFirstChild("Head") or char:WaitForChild("Head", 8)
+            local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 8)
+            if not head or not hum then return end
+            if not State.uiRunning or playerHooks[p] ~= hooks or p.Character ~= char or not char.Parent then return end
+            if S.OverheadInfo then pcall(Utils.createOverhead, p) end
+        end)
+    end
     hooks.added = p.CharacterAdded:Connect(function(char)
         hideESP(p)
         destroyESP(p)
+        if Utils.removeOverhead then pcall(Utils.removeOverhead, p) end
         setupChar(char)
+        createPlayerOverheadWhenReady(char)
     end)
-    if p.Character then setupChar(p.Character) end
+    if p.Character then
+        setupChar(p.Character)
+        createPlayerOverheadWhenReady(p.Character)
+    end
 end
 
 for _, p in ipairs(Players:GetPlayers()) do
