@@ -61,18 +61,73 @@ local function reportKickFailure(reason)
     end
 end
 
+-- Igual que Core/Utils.lua: algunos IDs de catálogo son envoltorios y contienen
+-- un objeto Animation con el ID real. Primero probamos el ID directo y luego
+-- buscamos el AnimationId interno, igual que hace el cargador de vuelo.
+local function resolveCatalogAnimationId(assetId)
+    local found
+    local ok = pcall(function()
+        local objects = game:GetObjects(assetId)
+        for _, object in ipairs(objects) do
+            if object:IsA("Animation") and object.AnimationId ~= "" then
+                found = found or object.AnimationId
+            end
+            for _, descendant in ipairs(object:GetDescendants()) do
+                if descendant:IsA("Animation") and descendant.AnimationId ~= "" then
+                    found = found or descendant.AnimationId
+                end
+            end
+            pcall(function() object:Destroy() end)
+        end
+    end)
+    if ok then return found end
+    return nil
+end
+
+local function tryLoadKickTrack(animator, animId, generation)
+    local animation = Instance.new("Animation")
+    animation.Name = "NexOsFlingKick"
+    animation.AnimationId = animId
+
+    local ok, track = pcall(function()
+        return animator:LoadAnimation(animation)
+    end)
+    if not ok or not track then
+        pcall(function() animation:Destroy() end)
+        return nil, "Animator:LoadAnimation rechazó " .. tostring(animId)
+    end
+
+    local preloadOk, preloadError = pcall(function()
+        game:GetService("ContentProvider"):PreloadAsync({ animation })
+    end)
+
+    local started = os.clock()
+    while track.Length <= 0 and os.clock() - started < 4 do
+        if generation ~= kickGeneration then
+            pcall(function() track:Destroy() end)
+            pcall(function() animation:Destroy() end)
+            return nil, "carga cancelada"
+        end
+        task.wait(0.05)
+    end
+
+    pcall(function() animation:Destroy() end)
+    if track.Length <= 0 then
+        pcall(function() track:Destroy() end)
+        return nil, preloadOk and "AnimationTrack.Length quedó en 0" or tostring(preloadError)
+    end
+    return track
+end
+
 local function playKick()
     if S.FlingAnim == false or kickTrack or kickLoading or kickFailed then return end
+
     local hrp = getHRP()
     local char = hrp and hrp.Parent
     if not char then return end
+
     local hum = char:FindFirstChildOfClass("Humanoid")
     if not hum or hum.Health <= 0 then return end
-    if hum.RigType ~= Enum.HumanoidRigType.R15 then
-        kickFailed = true
-        reportKickFailure("el personaje no es R15")
-        return
-    end
 
     local animator = hum:FindFirstChildOfClass("Animator")
     if not animator then
@@ -83,43 +138,43 @@ local function playKick()
     kickLoading = true
     local generation = kickGeneration
     task.spawn(function()
-        local animation = Instance.new("Animation")
-        animation.Name = "NexOsFlingKick"
-        animation.AnimationId = KICK_ANIM_ID
-        local ok, trackOrError = pcall(function()
-            local track = animator:LoadAnimation(animation)
-            game:GetService("ContentProvider"):PreloadAsync({ animation })
-            local started = os.clock()
-            while track.Length <= 0 and os.clock() - started < 5 do
-                if generation ~= kickGeneration then break end
-                task.wait(0.05)
+        local candidates = { KICK_ANIM_ID }
+        local innerId = resolveCatalogAnimationId(KICK_ANIM_ID)
+        if innerId and innerId ~= KICK_ANIM_ID then
+            table.insert(candidates, innerId)
+        end
+
+        local loadedTrack
+        local errors = {}
+        for _, animId in ipairs(candidates) do
+            if generation ~= kickGeneration then break end
+            local track, err = tryLoadKickTrack(animator, animId, generation)
+            if track then
+                loadedTrack = track
+                break
             end
-            if track.Length <= 0 then
-                error("AnimationTrack.Length sigue en 0; asset no disponible o no compatible")
-            end
-            return track
-        end)
+            table.insert(errors, tostring(err))
+        end
 
         if generation ~= kickGeneration or not char.Parent or hum.Health <= 0
             or animator.Parent ~= hum then
-            if ok and trackOrError then pcall(function() trackOrError:Destroy() end) end
-            pcall(function() animation:Destroy() end)
+            if loadedTrack then pcall(function() loadedTrack:Destroy() end) end
             return
         end
 
         kickLoading = false
-        if not ok or not trackOrError then
+        if not loadedTrack then
             kickFailed = true
-            pcall(function() animation:Destroy() end)
-            reportKickFailure(trackOrError)
+            reportKickFailure(table.concat(errors, " | "))
             return
         end
 
-        kickAnimation = animation
-        kickTrack = trackOrError
+        kickTrack = loadedTrack
         kickTrack.Priority = Enum.AnimationPriority.Action4
         kickTrack.Looped = true
-        local played, playError = pcall(function() kickTrack:Play(0.12, 1, 1) end)
+        local played, playError = pcall(function()
+            kickTrack:Play(0.08, 1, 1)
+        end)
         if not played then
             kickFailed = true
             reportKickFailure(playError)
