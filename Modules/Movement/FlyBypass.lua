@@ -341,6 +341,9 @@ local function startFlightV2()
 
         local frameDelta = math.min(dt or 0.016, 0.1)
         local moveDir, lookVec = getMoveDirection(h)
+        if Utils.setFlightAnimationState then
+            Utils.setFlightAnimationState(c, h, moveDir.Magnitude > 0.05, (S.FlyBypassShiftBoost ~= false) and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift))
+        end
 
         if moveDir.Magnitude > 0 then
             virtualPos = virtualPos + (moveDir * (activeSpeed * frameDelta))

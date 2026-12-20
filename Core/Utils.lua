@@ -2648,45 +2648,91 @@ Utils.updateFlyVelocity = function()
     if Services.UserInputService:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp then dir = dir + Vector3.new(0, 1, 0) end
     if Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or State.mobileFlyDown then dir = dir - Vector3.new(0, 1, 0) end
     bv.Velocity = (dir.Magnitude > 0) and (dir.Unit * S.FlySpeed) or Vector3.zero; bg.CFrame = cf
+    if Utils.setFlightAnimationState then
+        Utils.setFlightAnimationState(Utils.getChar(), hum, dir.Magnitude > 0.05, Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftShift))
+    end
 end
 
-local flightAnimationIds = { "rbxassetid://616006778", "rbxassetid://616008087" }
+-- Flying Animation Pack (Move-it): idle, walk and run.
+-- Only one track is played at a time so the avatar never blends walk + run together.
+local flightAnimationIds = {
+    Idle = "rbxassetid://125352493738079",
+    Walk = "rbxassetid://83549282405082",
+    Run = "rbxassetid://100885450736160"
+}
 local flightAnimationTracks = {}
 local flightAnimationAnimator
+local activeFlightAnimation
 
 function Utils.stopFlightAnimation()
-    for _, track in ipairs(flightAnimationTracks) do
-        pcall(function() track:Stop(0.2); track:Destroy() end)
+    for _, track in pairs(flightAnimationTracks) do
+        pcall(function()
+            track:Stop(0.15)
+            track:Destroy()
+        end)
     end
     table.clear(flightAnimationTracks)
     flightAnimationAnimator = nil
+    activeFlightAnimation = nil
 end
 
-function Utils.playFlightAnimation(character, humanoid)
-    Utils.stopFlightAnimation()
+function Utils.setFlightAnimationState(character, humanoid, moving, fast)
     character = character or (Utils.getChar and Utils.getChar())
     humanoid = humanoid or (character and character:FindFirstChildOfClass("Humanoid"))
-    if not character or not humanoid then return end
+    if not character or not humanoid or humanoid.Health <= 0 then
+        Utils.stopFlightAnimation()
+        return
+    end
 
     local animator = humanoid:FindFirstChildOfClass("Animator")
     if not animator then
         animator = Instance.new("Animator")
         animator.Parent = humanoid
     end
-    flightAnimationAnimator = animator
 
-    for index, animationId in ipairs(flightAnimationIds) do
-        local animation = Instance.new("Animation")
-        animation.AnimationId = animationId
-        local ok, track = pcall(function() return animator:LoadAnimation(animation) end)
-        animation:Destroy()
-        if ok and track then
-            track.Priority = (index == 1) and Enum.AnimationPriority.Action4 or Enum.AnimationPriority.Action
-            track.Looped = true
-            pcall(function() track:Play(0.2, index == 1 and 1 or 0.65, 1) end)
-            table.insert(flightAnimationTracks, track)
+    if flightAnimationAnimator ~= animator then
+        Utils.stopFlightAnimation()
+        flightAnimationAnimator = animator
+    end
+
+    local wanted = (not moving and "Idle") or (fast and "Run") or "Walk"
+    if activeFlightAnimation == wanted then
+        local current = flightAnimationTracks[wanted]
+        if current and current.IsPlaying then return end
+    end
+
+    for name, track in pairs(flightAnimationTracks) do
+        if name ~= wanted then
+            pcall(function() track:Stop(0.12) end)
         end
     end
+
+    local track = flightAnimationTracks[wanted]
+    if not track then
+        local animation = Instance.new("Animation")
+        animation.AnimationId = flightAnimationIds[wanted]
+        local ok, loaded = pcall(function()
+            return animator:LoadAnimation(animation)
+        end)
+        animation:Destroy()
+        if not ok or not loaded then
+            activeFlightAnimation = nil
+            return
+        end
+        track = loaded
+        track.Priority = Enum.AnimationPriority.Action
+        track.Looped = true
+        flightAnimationTracks[wanted] = track
+    end
+
+    activeFlightAnimation = wanted
+    if not track.IsPlaying then
+        pcall(function() track:Play(0.15, 1, 1) end)
+    end
+end
+
+function Utils.playFlightAnimation(character, humanoid)
+    Utils.setFlightAnimationState(character, humanoid, false, false)
 end
 
 local flySession

@@ -1027,6 +1027,9 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
         end
         if UserInputService:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp then moveDir = moveDir + Vector3.new(0, 1, 0) end
         if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or State.mobileFlyDown then moveDir = moveDir - Vector3.new(0, 1, 0) end
+        if Utils.setFlightAnimationState then
+            Utils.setFlightAnimationState(myChar, myHum, moveDir.Magnitude > 0.05, UserInputService:IsKeyDown(Enum.KeyCode.LeftShift))
+        end
 
         local frameDelta = dt or 0.016
         if moveDir.Magnitude > 0 then
