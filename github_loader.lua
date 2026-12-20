@@ -786,7 +786,10 @@ local Modules = {
     "Modules/Misc/VCBooster",
     "Modules/Misc/MobileFloatingBinds",
     "Modules/Misc/PresenceTag",
-    "Modules/Misc/UIPolish"
+    "Modules/Misc/UIPolish",
+    "Modules/Misc/CommandBar",
+    "Modules/Misc/ServerBrowser",
+    "Modules/Player/PlayerCard"
 }
 
 local hasFileSystem = (writefile and readfile and isfile and makefolder and isfolder)

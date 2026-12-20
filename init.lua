@@ -340,7 +340,10 @@ local Modules = {
     "Modules/Misc/VCBooster",
     "Modules/Misc/MobileFloatingBinds",
     "Modules/Misc/PresenceTag",
-    "Modules/Misc/UIPolish"
+    "Modules/Misc/UIPolish",
+    "Modules/Misc/CommandBar",
+    "Modules/Misc/ServerBrowser",
+    "Modules/Player/PlayerCard"
 }
 
 local success, err = pcall(function()
