@@ -2662,8 +2662,8 @@ end
 -- cientifica con tostring() (100885450736160 -> "1.0088545073616e+14") y el asset fallaba.
 -- Slots: Idle = quieto (flotando), Move = moviendose, Fast = Shift / sprint.
 local FLIGHT_ANIM_SETS = {
-    -- Paquete de animacion de vuelo (catalogo): caminata y carrera. Quieto usa el hover de Levitation.
-    ["Flight Pack"] = { Idle = "616006778", Move = "83549282405082", Fast = "100885450736160" },
+    -- Paquete de animacion de vuelo (catalogo): inactiva, caminata y carrera.
+    ["Flight Pack"] = { Idle = "125352493738079", Move = "83549282405082", Fast = "100885450736160" },
     -- Original (Levitation de Roblox).
     ["Levitation"]  = { Idle = "616006778", Move = "616006778", Fast = "616008087" },
 }
