@@ -3371,7 +3371,9 @@ Utils.getAimbotTarget = function()
                 ignoreFriend = ok and result == true
             end
 
-            if humanoid and humanoid.Health > 0 and not sameTeam and not ignoreFriend then
+            -- Algunos juegos usan rigs sin Humanoid: un jugador real sin Humanoid cuenta como vivo.
+            local alive = (humanoid and humanoid.Health > 0) or (humanoid == nil and player ~= nil)
+            if alive and not sameTeam and not ignoreFriend then
                 local part = Utils.getAimbotTargetPart(character)
                 if part and part:IsA("BasePart") and part:IsDescendantOf(character) then
                     local screenPoint, onScreen = cam:WorldToViewportPoint(part.Position)

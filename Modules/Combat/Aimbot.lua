@@ -14,6 +14,14 @@ local addKeybindOption = UI.addKeybindOption
 
 local saveConfig = VH.Config.saveConfig
 
+-- Migracion: versiones anteriores guardaban "M2" (solo apuntaba con el click derecho).
+-- Una sola vez se pasa a "Always" para que apunte solo al activarlo.
+if S.AimbotHoldModeV2 ~= true then
+    if S.AimbotHoldMode ~= "Keyboard" then S.AimbotHoldMode = "Always" end
+    S.AimbotHoldModeV2 = true
+    saveConfig()
+end
+
 registerModule("Combat", "Aimbot", 20, 50, true, S.AimbotActive, function(v) S.AimbotActive = v; notify("Aimbot " .. (v and "Enabled" or "Disabled"), Color3.fromRGB(50, 195, 75)); saveConfig() end, function(drawer)
     addToggleOption(drawer, "Aimbot Team Check", S.AimbotTeamCheck, function(v) S.AimbotTeamCheck = v; saveConfig() end)
     addToggleOption(drawer, "Aimbot Ignore Friends", S.AimbotIgnoreFriends, function(v) S.AimbotIgnoreFriends = v; saveConfig() end)
@@ -26,7 +34,7 @@ registerModule("Combat", "Aimbot", 20, 50, true, S.AimbotActive, function(v) S.A
     addDropdownOption(drawer, "Aim Method (Auto = detects what works)", {"Auto", "Mouse", "Camera"}, table.find({"Auto", "Mouse", "Camera"}, S.AimbotMethod or "Auto") or 1, function(_, opt) S.AimbotMethod = opt; saveConfig() end)
     addSliderOption(drawer, "Target Prediction (ms)", 0, 300, S.AimbotPrediction or 0, function(v) S.AimbotPrediction = v; saveConfig() end)
     addToggleOption(drawer, "Sticky Target (less flicker)", S.AimbotSticky ~= false, function(v) S.AimbotSticky = v; saveConfig() end)
-    addDropdownOption(drawer, "Aimbot Hold Mode", {"M2", "Keyboard", "Always"}, table.find({"M2", "Keyboard", "Always"}, S.AimbotHoldMode) or 1, function(_, opt) S.AimbotHoldMode = opt; saveConfig() end)
+    addDropdownOption(drawer, "Aimbot Hold Mode (Always = no click needed)", {"Always", "M2", "Keyboard"}, table.find({"Always", "M2", "Keyboard"}, S.AimbotHoldMode) or 1, function(_, opt) S.AimbotHoldMode = opt; saveConfig() end)
     addToggleOption(drawer, "Aim Debug Overlay (bottom-left)", S.AimbotDebug == true, function(v) S.AimbotDebug = v; saveConfig() end)
     addKeybindOption(drawer, "Aimbot Hold Key", S.AimbotHoldKey, function(k) S.AimbotHoldKey = k; saveConfig() end)
 end, false)

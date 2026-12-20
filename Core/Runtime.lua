@@ -319,21 +319,65 @@ end
 local function aimReset()
     aimState.accX, aimState.accY = 0, 0
     aimState.lastErr, aimState.stuck = nil, 0
+    aimState.outRot, aimState.prevRaw = nil, nil
+    aimState.mismatch, aimState.match, aimState.rebuilt = 0, 0, false
+end
+
+-- mousemoverel solo gira la camara si el raton esta bloqueado (primera persona / shift lock)
+-- o si se mantiene el click derecho. Sin eso el cursor se mueve pero la camara NO gira, por
+-- eso antes "solo funcionaba" al mantener el click derecho.
+local function mouseCanRotateCamera()
+    local ok, res = pcall(function()
+        return UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default
+            or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+    end)
+    return ok and res == true
 end
 
 local function aimAt(part, smooth, dt)
     local cam = Camera
     if not (part and part.Parent and cam) then return false end
     local pos = aimWorldPosition(part)
-    local camPos = cam.CFrame.Position
+    local camCF = cam.CFrame
+    local camPos = camCF.Position
     local toTarget = pos - camPos
     if toTarget.Magnitude < 0.01 then return false end
-    local err = math.acos(math.clamp(cam.CFrame.LookVector:Dot(toTarget.Unit), -1, 1))
+
+    -- Rotacion que muestra la camara ahora (lo que dejo el juego) ...
+    local rawRot = camCF - camPos
+    -- ... y deteccion de "camara reconstruida por el juego": si la camara NO conserva lo que
+    -- escribimos el frame anterior, el juego la recalcula desde sus propios angulos cada frame.
+    -- En ese caso hay que llevar nuestra propia rotacion y sumarle solo el movimiento del juego
+    -- (tu input); si no, el aimbot solo recorre una fraccion del camino y "no da".
+    if aimState.outRot then
+        local d = math.acos(math.clamp(rawRot.LookVector:Dot(aimState.outRot.LookVector), -1, 1))
+        if d > math.rad(2.5) then
+            aimState.mismatch = (aimState.mismatch or 0) + 1
+            aimState.match = 0
+        else
+            aimState.match = (aimState.match or 0) + 1
+            aimState.mismatch = 0
+        end
+        if aimState.mismatch >= 6 then aimState.rebuilt = true
+        elseif aimState.match >= 3 then aimState.rebuilt = false end
+    end
+
+    local baseRot = rawRot
+    if aimState.rebuilt and aimState.outRot and aimState.prevRaw then
+        local delta = aimState.prevRaw:Inverse() * rawRot
+        local _, ang = delta:ToAxisAngle()
+        if math.abs(ang) <= math.rad(40) then
+            baseRot = aimState.outRot * delta
+        end
+    end
+    aimState.prevRaw = rawRot
+
+    local err = math.acos(math.clamp(baseRot.LookVector:Dot(toTarget.Unit), -1, 1))
     aimState.err = err
     aimState.target = part.Parent and part.Parent.Name or "?"
 
     local setting = S.AimbotMethod or "Auto"
-    local canMouse = type(mousemoverel) == "function"
+    local canMouse = type(mousemoverel) == "function" and mouseCanRotateCamera()
     local method
     if setting == "Camera" or not canMouse then
         method = "Camera"
@@ -360,10 +404,11 @@ local function aimAt(part, smooth, dt)
             pcall(Utils.notify, "Aimbot auto: using " .. method .. " method", Color3.fromRGB(218, 170, 42))
         end
     end
-    aimState.active = method .. (setting == "Auto" and " (auto)" or "")
+    aimState.active = method .. (setting == "Auto" and " (auto)" or "") .. (aimState.rebuilt and " [game camera]" or "")
 
     local alpha = aimSmoothAlpha(smooth, dt)
     if method == "Mouse" then
+        aimState.outRot, aimState.rebuilt = nil, false
         local sp = cam:WorldToViewportPoint(pos)
         if sp.Z <= 0 then return false end
         local vp = cam.ViewportSize
@@ -389,7 +434,10 @@ local function aimAt(part, smooth, dt)
         aimState.accX, aimState.accY = aimState.accX - ix, aimState.accY - iy
         if ix ~= 0 or iy ~= 0 then pcall(mousemoverel, ix, iy) end
     else
-        cam.CFrame = cam.CFrame:Lerp(CFrame.new(camPos, pos), alpha)
+        local goalRot = CFrame.new(camPos, pos) - camPos
+        local newRot = baseRot:Lerp(goalRot, alpha)
+        aimState.outRot = newRot
+        cam.CFrame = CFrame.new(camPos) * newRot
     end
     return true
 end
