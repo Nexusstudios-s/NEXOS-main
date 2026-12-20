@@ -430,7 +430,7 @@ local function ensureAimGui()
     corner.CornerRadius = UDim.new(1, 0)
     corner.Parent = circle
     local stroke = Instance.new("UIStroke")
-    stroke.Color = Color3.fromRGB(218, 38, 38)
+    stroke.Color = Color3.fromRGB(255, 255, 255)
     stroke.Thickness = 1.5
     stroke.Parent = circle
 
