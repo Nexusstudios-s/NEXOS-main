@@ -1420,18 +1420,26 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 end
             end
         elseif S.FlingAllActive and myHRP then
-            local now = tick()
-            local targetChar = flingAllTarget and flingAllTarget.Character
-            local targetHRP = targetChar and (targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("Torso") or targetChar.PrimaryPart)
-            local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
-            if not targetHRP or not targetHum or targetHum.Health <= 0 or (now - flingAllTime) >= 0.5 then
-                flingAllTarget = getNextFlingAllTarget(flingAllTarget); flingAllTime = now
-                if flingAllTarget then targetChar = flingAllTarget.Character; targetHRP = targetChar and (targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("Torso") or targetChar.PrimaryPart)
-                else targetHRP = nil end
-            end
-            if targetHRP then
-                myHRP.CFrame = targetHRP.CFrame * CFrame.new(0, 0, 1)
-                myHRP.AssemblyLinearVelocity = Vector3.new(0, 1000, 0); myHRP.AssemblyAngularVelocity = Vector3.new(0, 50000, 0)
+            if S.FlingAllSelf ~= false then
+                -- SELF FLING: no busca jugadores, no se pega a ellos.
+                -- Solo te flingea a ti mismo en el sitio; lo que toques sale volando.
+                myHRP.AssemblyLinearVelocity = Vector3.new(0, 1000, 0)
+                myHRP.AssemblyAngularVelocity = Vector3.new(0, 50000, 0)
+            else
+                -- MODO CAZA (comportamiento original)
+                local now = tick()
+                local targetChar = flingAllTarget and flingAllTarget.Character
+                local targetHRP = targetChar and (targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("Torso") or targetChar.PrimaryPart)
+                local targetHum = targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+                if not targetHRP or not targetHum or targetHum.Health <= 0 or (now - flingAllTime) >= 0.5 then
+                    flingAllTarget = getNextFlingAllTarget(flingAllTarget); flingAllTime = now
+                    if flingAllTarget then targetChar = flingAllTarget.Character; targetHRP = targetChar and (targetChar:FindFirstChild("HumanoidRootPart") or targetChar:FindFirstChild("Torso") or targetChar.PrimaryPart)
+                    else targetHRP = nil end
+                end
+                if targetHRP then
+                    myHRP.CFrame = targetHRP.CFrame * CFrame.new(0, 0, 1)
+                    myHRP.AssemblyLinearVelocity = Vector3.new(0, 1000, 0); myHRP.AssemblyAngularVelocity = Vector3.new(0, 50000, 0)
+                end
             end
         end
     end)
