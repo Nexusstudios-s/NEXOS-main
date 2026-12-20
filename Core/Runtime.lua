@@ -61,18 +61,52 @@ local specNameRow = State.specNameRow
 local specHpRow = State.specHpRow
 local specTeamRow = State.specTeamRow
 
+-- FOV renderer: prefer executor Drawing, but fall back to a normal Roblox GUI
+-- so the circle is still visible in executors that do not expose Drawing.
 local fovCircle = State.fovCircle
+local fovGuiCircle = State.fovGuiCircle
 if not fovCircle then
     pcall(function()
         if Drawing and Drawing.new then
             fovCircle = Drawing.new("Circle")
-            fovCircle.Thickness = 1
+            fovCircle.Thickness = 1.5
             fovCircle.Color = Color3.fromRGB(218, 38, 38)
             fovCircle.Filled = false
             fovCircle.Transparency = 1
-            getgenv().VoidFOVCircle = fovCircle
             State.fovCircle = fovCircle
+            if type(getgenv) == "function" then getgenv().VoidFOVCircle = fovCircle end
         end
+    end)
+end
+if not fovCircle then
+    pcall(function()
+        local playerGui = LP and (LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 5))
+        if not playerGui then return end
+        local screen = Instance.new("ScreenGui")
+        screen.Name = "NEXOSAimbotFOV"
+        screen.ResetOnSpawn = false
+        screen.IgnoreGuiInset = true
+        screen.DisplayOrder = 999
+        screen.Parent = playerGui
+        local circle = Instance.new("Frame")
+        circle.Name = "Circle"
+        circle.AnchorPoint = Vector2.new(0.5, 0.5)
+        circle.Position = UDim2.fromScale(0.5, 0.5)
+        circle.Size = UDim2.fromOffset(440, 440)
+        circle.BackgroundTransparency = 1
+        circle.Visible = false
+        circle.Parent = screen
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(1, 0)
+        corner.Parent = circle
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Color3.fromRGB(218, 38, 38)
+        stroke.Thickness = 1.5
+        stroke.Transparency = 0
+        stroke.Parent = circle
+        fovGuiCircle = circle
+        State.fovGui = screen
+        State.fovGuiCircle = circle
     end)
 end
 
@@ -298,11 +332,27 @@ local networkTagsPool = State.networkTagsPool
 
 local function updateESPAndAimbot()
     if not State.uiRunning then return end
-    Camera = Services.Camera or Workspace.CurrentCamera or Workspace:FindFirstChildOfClass("Camera") or Camera
+    -- CurrentCamera changes on respawn/camera mode switches; always use the live camera.
+    Camera = (Workspace and Workspace.CurrentCamera) or Services.Camera or Camera
     if S.NoFog or S.ClearVision then Lighting.FogStart = 9e9; Lighting.FogEnd = 9e9 end
+    local showFov = S.AimbotActive == true and S.AimbotShowFOV == true
+    local fovRadius = math.clamp(tonumber(S.AimbotFOV) or 220, 20, 600)
     if fovCircle then
-        fovCircle.Visible = S.AimbotActive and S.AimbotShowFOV
-        if fovCircle.Visible and Camera then local vp = Camera.ViewportSize; fovCircle.Position = Vector2.new(vp.X / 2, vp.Y / 2); fovCircle.Radius = S.AimbotFOV end
+        pcall(function()
+            fovCircle.Visible = showFov
+            if showFov and Camera then
+                local vp = Camera.ViewportSize
+                fovCircle.Position = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+                fovCircle.Radius = fovRadius
+            end
+        end)
+    end
+    if fovGuiCircle then
+        pcall(function()
+            fovGuiCircle.Visible = showFov
+            fovGuiCircle.Size = UDim2.fromOffset(fovRadius * 2, fovRadius * 2)
+            fovGuiCircle.Position = UDim2.fromScale(0.5, 0.5)
+        end)
     end
 
     local isMobileTouchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled

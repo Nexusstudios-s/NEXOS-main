@@ -3295,7 +3295,7 @@ Utils.getAimbotTarget = function()
     local players = Services.Players
     local localPlayer = Services.LP
     local workspace = Services.Workspace
-    local cam = workspace and (workspace.CurrentCamera or Services.Camera) or Services.Camera
+    local cam = (workspace and workspace.CurrentCamera) or Services.Camera
     if not players or not localPlayer or not workspace or not cam then return nil end
 
     local viewport = cam.ViewportSize
@@ -3348,7 +3348,7 @@ Utils.getAimbotTarget = function()
                             local visible = true
                             if S.AimbotVisibility then
                                 local ok, result = pcall(Utils.isPartVisible, part, character)
-                                visible = ok and result == true
+                                visible = (not ok) or result == true
                             end
                             if visible then
                                 -- Slightly prefer an already selected target to prevent flicker.
