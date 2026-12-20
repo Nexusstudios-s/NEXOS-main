@@ -3265,30 +3265,76 @@ end
 
 Utils.getAimbotTarget = function()
     local S = State.S
-    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
-    if not cam then return nil end
-    local bestTarget = nil
-    local closestDist = S.AimbotFOV
-    local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+    local players = Services.Players
+    local localPlayer = Services.LP
+    local workspace = Services.Workspace
+    local cam = Services.Camera or (workspace and workspace.CurrentCamera)
 
-    for _, p in ipairs(Services.Players:GetPlayers()) do
-        if p == Services.LP then continue end
-        if S.AimbotTeamCheck and p.Team == Services.LP.Team then continue end
-        if S.AimbotIgnoreFriends and Utils.checkFriendship(p.UserId) then continue end
-        local char = p.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if not char or not hum or hum.Health <= 0 then continue end
-        local part = Utils.getAimbotTargetPart(char)
-        if not part or not part.Parent then continue end
-        if S.AimbotVisibility and not Utils.isPartVisible(part, char) then continue end
-        local sp, onScreen = cam:WorldToViewportPoint(part.Position)
-        if not onScreen or sp.Z <= 0 then continue end
-        local dist = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-        if dist < closestDist then
-            closestDist = dist
-            bestTarget = part
+    if not players or not localPlayer or not cam then return nil end
+
+    local viewport = cam.ViewportSize
+    if not viewport or viewport.X <= 0 or viewport.Y <= 0 then return nil end
+
+    -- Use the screen center consistently with the FOV circle.
+    local center = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
+    local radius = math.max(tonumber(S.AimbotFOV) or 120, 1)
+    local closestDist = radius
+    local bestTarget = nil
+
+    for _, player in ipairs(players:GetPlayers()) do
+        if player ~= localPlayer then
+            local sameTeam = S.AimbotTeamCheck
+                and localPlayer.Team ~= nil
+                and player.Team ~= nil
+                and player.Team == localPlayer.Team
+
+            if not sameTeam then
+                local ignoreFriend = false
+                if S.AimbotIgnoreFriends then
+                    local ok, result = pcall(function()
+                        return Utils.checkFriendship(player.UserId)
+                    end)
+                    ignoreFriend = ok and result == true
+                end
+
+                if not ignoreFriend then
+                    local character = player.Character
+                    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+                    if character and humanoid and humanoid.Health > 0 then
+                        local part = Utils.getAimbotTargetPart(character)
+
+                        if part and part:IsA("BasePart") and part:IsDescendantOf(character) then
+                            local screenPoint, onScreen = cam:WorldToViewportPoint(part.Position)
+
+                            if onScreen and screenPoint.Z > 0 then
+                                local screenDistance = (
+                                    Vector2.new(screenPoint.X, screenPoint.Y) - center
+                                ).Magnitude
+
+                                if screenDistance < closestDist then
+                                    local visible = true
+
+                                    if S.AimbotVisibility then
+                                        local ok, result = pcall(function()
+                                            return Utils.isPartVisible(part, character)
+                                        end)
+                                        visible = ok and result == true
+                                    end
+
+                                    if visible then
+                                        closestDist = screenDistance
+                                        bestTarget = part
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
         end
     end
+
     return bestTarget
 end
 
