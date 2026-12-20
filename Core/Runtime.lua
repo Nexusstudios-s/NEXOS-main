@@ -61,54 +61,7 @@ local specNameRow = State.specNameRow
 local specHpRow = State.specHpRow
 local specTeamRow = State.specTeamRow
 
--- FOV renderer: prefer executor Drawing, but fall back to a normal Roblox GUI
--- so the circle is still visible in executors that do not expose Drawing.
-local fovCircle = State.fovCircle
-local fovGuiCircle = State.fovGuiCircle
-if not fovCircle then
-    pcall(function()
-        if Drawing and Drawing.new then
-            fovCircle = Drawing.new("Circle")
-            fovCircle.Thickness = 1.5
-            fovCircle.Color = Color3.fromRGB(218, 38, 38)
-            fovCircle.Filled = false
-            fovCircle.Transparency = 1
-            State.fovCircle = fovCircle
-            if type(getgenv) == "function" then getgenv().VoidFOVCircle = fovCircle end
-        end
-    end)
-end
-if not fovCircle then
-    pcall(function()
-        local playerGui = LP and (LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 5))
-        if not playerGui then return end
-        local screen = Instance.new("ScreenGui")
-        screen.Name = "NEXOSAimbotFOV"
-        screen.ResetOnSpawn = false
-        screen.IgnoreGuiInset = true
-        screen.DisplayOrder = 999
-        screen.Parent = playerGui
-        local circle = Instance.new("Frame")
-        circle.Name = "Circle"
-        circle.AnchorPoint = Vector2.new(0.5, 0.5)
-        circle.Position = UDim2.fromScale(0.5, 0.5)
-        circle.Size = UDim2.fromOffset(440, 440)
-        circle.BackgroundTransparency = 1
-        circle.Visible = false
-        circle.Parent = screen
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(1, 0)
-        corner.Parent = circle
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = Color3.fromRGB(218, 38, 38)
-        stroke.Thickness = 1.5
-        stroke.Transparency = 0
-        stroke.Parent = circle
-        fovGuiCircle = circle
-        State.fovGui = screen
-        State.fovGuiCircle = circle
-    end)
-end
+-- FOV circle + aim debug overlay are created lazily by updateAim() (Roblox GUI, no Drawing library needed).
 
 local bonesR15 = {
     { {"Head", nil}, {"UpperTorso", "NeckAttachment"} },
@@ -330,11 +283,15 @@ end
 
 local networkTagsPool = State.networkTagsPool
 
--- ===== Aim core: camera method + mouse method (works in first person) =====
--- Many first-person games (and Roblox first person itself) rebuild the camera from their own
--- rotation state every frame, so writing Camera.CFrame gets overwritten. Moving the real mouse
--- (mousemoverel) feeds the game's own input, so it works in first person and custom cameras.
-local aimAccX, aimAccY = 0, 0
+-- ===== Aim core =====
+-- Two ways to turn the view:
+--   Camera: write Camera.CFrame (works with Roblox's own camera, even in first person).
+--   Mouse : mousemoverel (works in games with a custom first-person camera that rebuilds the
+--           CFrame from its own mouse state every frame).
+-- "Auto" starts with Camera and automatically switches to Mouse (and back) if the view is not
+-- getting closer to the target, so it adapts to each game by itself.
+local aimState = { method = nil, lastErr = nil, stuck = 0, model = nil, accX = 0, accY = 0,
+    active = "-", err = 0, target = "-", hold = false, firstPerson = false }
 
 local function aimSmoothAlpha(smooth, dt)
     local sm = math.max(tonumber(smooth) or 1, 1)
@@ -349,18 +306,6 @@ local function aimIsFirstPerson(cam)
     return ok and dist < 1.6
 end
 
-local function aimResolveMethod(cam)
-    local method = S.AimbotMethod or "Auto"
-    local canMouse = type(mousemoverel) == "function"
-    if method == "Camera" or not canMouse then return "Camera" end
-    if method == "Mouse" then return "Mouse" end
-    if aimIsFirstPerson(cam) or cam.CameraType == Enum.CameraType.Scriptable
-        or UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
-        return "Mouse"
-    end
-    return "Camera"
-end
-
 local function aimWorldPosition(part)
     local pos = part.Position
     local prediction = tonumber(S.AimbotPrediction) or 0
@@ -371,13 +316,54 @@ local function aimWorldPosition(part)
     return pos
 end
 
+local function aimReset()
+    aimState.accX, aimState.accY = 0, 0
+    aimState.lastErr, aimState.stuck = nil, 0
+end
+
 local function aimAt(part, smooth, dt)
     local cam = Camera
     if not (part and part.Parent and cam) then return false end
     local pos = aimWorldPosition(part)
-    local alpha = aimSmoothAlpha(smooth, dt)
+    local camPos = cam.CFrame.Position
+    local toTarget = pos - camPos
+    if toTarget.Magnitude < 0.01 then return false end
+    local err = math.acos(math.clamp(cam.CFrame.LookVector:Dot(toTarget.Unit), -1, 1))
+    aimState.err = err
+    aimState.target = part.Parent and part.Parent.Name or "?"
 
-    if aimResolveMethod(cam) == "Mouse" then
+    local setting = S.AimbotMethod or "Auto"
+    local canMouse = type(mousemoverel) == "function"
+    local method
+    if setting == "Camera" or not canMouse then
+        method = "Camera"
+    elseif setting == "Mouse" then
+        method = "Mouse"
+    else
+        method = aimState.method or "Camera"
+        -- Auto-detect: if the error stays above 2 degrees and does not shrink, this method is
+        -- being overwritten by the game, so try the other one.
+        if aimState.model ~= part.Parent then
+            aimState.model = part.Parent
+            aimState.lastErr, aimState.stuck = nil, 0
+        end
+        if aimState.lastErr and err > math.rad(2) and err >= aimState.lastErr - math.rad(0.05) then
+            aimState.stuck = aimState.stuck + 1
+        else
+            aimState.stuck = 0
+        end
+        aimState.lastErr = err
+        if aimState.stuck >= 25 then
+            method = (method == "Camera") and "Mouse" or "Camera"
+            aimState.method = method
+            aimState.stuck, aimState.lastErr = 0, nil
+            pcall(Utils.notify, "Aimbot auto: using " .. method .. " method", Color3.fromRGB(218, 170, 42))
+        end
+    end
+    aimState.active = method .. (setting == "Auto" and " (auto)" or "")
+
+    local alpha = aimSmoothAlpha(smooth, dt)
+    if method == "Mouse" then
         local sp = cam:WorldToViewportPoint(pos)
         if sp.Z <= 0 then return false end
         local vp = cam.ViewportSize
@@ -396,16 +382,139 @@ local function aimAt(part, smooth, dt)
         local my = dy * alpha / (focal * 0.0015 * math.pi * sens) * invertY
         mx, my = math.clamp(mx, -300, 300), math.clamp(my, -300, 300)
         -- mousemoverel only takes whole pixels: keep the remainder for the next frame.
-        aimAccX = aimAccX + mx
-        aimAccY = aimAccY + my
-        local ix = aimAccX >= 0 and math.floor(aimAccX) or math.ceil(aimAccX)
-        local iy = aimAccY >= 0 and math.floor(aimAccY) or math.ceil(aimAccY)
-        aimAccX, aimAccY = aimAccX - ix, aimAccY - iy
+        aimState.accX = aimState.accX + mx
+        aimState.accY = aimState.accY + my
+        local ix = aimState.accX >= 0 and math.floor(aimState.accX) or math.ceil(aimState.accX)
+        local iy = aimState.accY >= 0 and math.floor(aimState.accY) or math.ceil(aimState.accY)
+        aimState.accX, aimState.accY = aimState.accX - ix, aimState.accY - iy
         if ix ~= 0 or iy ~= 0 then pcall(mousemoverel, ix, iy) end
     else
-        cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, pos), alpha)
+        cam.CFrame = cam.CFrame:Lerp(CFrame.new(camPos, pos), alpha)
     end
     return true
+end
+
+-- FOV circle + debug text: a normal ScreenGui (does not depend on the Drawing library).
+local function aimGuiParent()
+    local parent
+    pcall(function() if gethui then parent = gethui() end end)
+    if not parent then pcall(function() parent = game:GetService("CoreGui") end) end
+    if not parent and LP then parent = LP:FindFirstChildOfClass("PlayerGui") end
+    return parent
+end
+
+local function ensureAimGui()
+    local gui, circle = State.fovGui, State.fovGuiCircle
+    if gui and gui.Parent and circle and circle.Parent then return gui, circle, State.aimDebugLabel end
+    if gui then pcall(function() gui:Destroy() end) end
+    local parent = aimGuiParent()
+    if not parent then return nil end
+    local screen = Instance.new("ScreenGui")
+    screen.Name = "NEXOSAimbotFOV"
+    screen.ResetOnSpawn = false
+    screen.IgnoreGuiInset = true
+    screen.DisplayOrder = 2147483000
+    screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    pcall(function() if syn and syn.protect_gui then syn.protect_gui(screen) end end)
+
+    circle = Instance.new("Frame")
+    circle.Name = "Circle"
+    circle.AnchorPoint = Vector2.new(0.5, 0.5)
+    circle.Position = UDim2.fromScale(0.5, 0.5)
+    circle.Size = UDim2.fromOffset(440, 440)
+    circle.BackgroundTransparency = 1
+    circle.BorderSizePixel = 0
+    circle.Visible = false
+    circle.Parent = screen
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = circle
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(218, 38, 38)
+    stroke.Thickness = 1.5
+    stroke.Parent = circle
+
+    local label = Instance.new("TextLabel")
+    label.Name = "Debug"
+    label.BackgroundTransparency = 1
+    label.Position = UDim2.new(0, 12, 1, -110)
+    label.Size = UDim2.fromOffset(420, 100)
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.TextYAlignment = Enum.TextYAlignment.Bottom
+    label.Font = Enum.Font.Code
+    label.TextSize = 14
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextStrokeTransparency = 0.4
+    label.Visible = false
+    label.Text = ""
+    label.Parent = screen
+
+    screen.Parent = parent
+    State.fovGui, State.fovGuiCircle, State.aimDebugLabel = screen, circle, label
+    return screen, circle, label
+end
+
+if Utils.registerCleanup then
+    Utils.registerCleanup("AimbotFOVGui", function()
+        if State.fovGui then pcall(function() State.fovGui:Destroy() end) end
+        State.fovGui, State.fovGuiCircle, State.aimDebugLabel = nil, nil, nil
+    end)
+end
+
+local function updateAim(dt)
+    if not State.uiRunning then return end
+    Camera = (Workspace and Workspace.CurrentCamera) or Services.Camera or Camera
+    if not Camera then return end
+
+    -- Overlay (FOV circle / debug text)
+    local showFov = S.AimbotActive == true and S.AimbotShowFOV == true
+    local showDebug = (S.AimbotActive == true or S.AimlockActive == true) and S.AimbotDebug == true
+    if showFov or showDebug or State.fovGuiCircle then
+        local _, circle, label = ensureAimGui()
+        if circle then
+            local radius = math.clamp(tonumber(S.AimbotFOV) or 220, 20, 600)
+            circle.Visible = showFov
+            circle.Size = UDim2.fromOffset(radius * 2, radius * 2)
+            circle.Position = UDim2.fromScale(0.5, 0.5)
+        end
+        if label then label.Visible = showDebug end
+    end
+
+    -- Hold detection
+    local isMobileTouchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+    local pressed = State.mobileAimbotHold == true
+    if not pressed then
+        if S.AimbotHoldMode == "Always" then
+            pressed = true
+        elseif isMobileTouchOnly and S.AimbotActive and S.AimbotHoldMode ~= "Keyboard" and S.AimbotMobileAutoLock ~= false then
+            pressed = true
+        elseif S.AimbotHoldMode == "Keyboard" then
+            if S.AimbotHoldKey and S.AimbotHoldKey ~= Enum.KeyCode.Unknown then pressed = UserInputService:IsKeyDown(S.AimbotHoldKey) end
+        else
+            pressed = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+        end
+    end
+
+    local aimed = false
+    local hasTarget = false
+    if (S.AimbotActive and pressed) or S.AimlockActive then
+        local targetPart = getAimbotTarget()
+        if targetPart then
+            hasTarget = true
+            if S.AimbotActive and pressed and aimAt(targetPart, S.AimbotSmooth, dt) then aimed = true end
+            if S.AimlockActive and aimAt(targetPart, S.AimlockSmooth, dt) then aimed = true end
+        end
+    end
+    if not aimed then aimReset() end
+
+    if showDebug and State.aimDebugLabel then
+        aimState.firstPerson = aimIsFirstPerson(Camera)
+        State.aimDebugLabel.Text = string.format(
+            "AIM DEBUG\nHold: %s | 1st person: %s | mousemoverel: %s\nMethod: %s\nTarget: %s | error: %.1f deg",
+            tostring(pressed), tostring(aimState.firstPerson), tostring(type(mousemoverel) == "function"),
+            hasTarget and aimState.active or "-", hasTarget and aimState.target or "none (outside FOV / no enemy)",
+            hasTarget and math.deg(aimState.err) or 0)
+    end
 end
 
 local function updateESPAndAimbot(dt)
@@ -413,48 +522,7 @@ local function updateESPAndAimbot(dt)
     -- CurrentCamera changes on respawn/camera mode switches; always use the live camera.
     Camera = (Workspace and Workspace.CurrentCamera) or Services.Camera or Camera
     if S.NoFog or S.ClearVision then Lighting.FogStart = 9e9; Lighting.FogEnd = 9e9 end
-    local showFov = S.AimbotActive == true and S.AimbotShowFOV == true
-    local fovRadius = math.clamp(tonumber(S.AimbotFOV) or 220, 20, 600)
-    if fovCircle then
-        pcall(function()
-            fovCircle.Visible = showFov
-            if showFov and Camera then
-                local vp = Camera.ViewportSize
-                fovCircle.Position = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-                fovCircle.Radius = fovRadius
-            end
-        end)
-    end
-    if fovGuiCircle then
-        pcall(function()
-            fovGuiCircle.Visible = showFov
-            fovGuiCircle.Size = UDim2.fromOffset(fovRadius * 2, fovRadius * 2)
-            fovGuiCircle.Position = UDim2.fromScale(0.5, 0.5)
-        end)
-    end
-
     local isMobileTouchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-    local aimbotPressed = State.mobileAimbotHold == true
-    if not aimbotPressed then
-        if isMobileTouchOnly and S.AimbotActive and S.AimbotHoldMode ~= "Keyboard" and S.AimbotMobileAutoLock ~= false then
-            aimbotPressed = true
-        elseif S.AimbotHoldMode == "Keyboard" then
-            if S.AimbotHoldKey and S.AimbotHoldKey ~= Enum.KeyCode.Unknown then aimbotPressed = UserInputService:IsKeyDown(S.AimbotHoldKey) end
-        else
-            aimbotPressed = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
-        end
-    end
-
-    local aimedThisFrame = false
-    if S.AimbotActive and aimbotPressed then
-        local targetPart = getAimbotTarget()
-        if targetPart and aimAt(targetPart, S.AimbotSmooth, dt) then aimedThisFrame = true end
-    end
-    if S.AimlockActive then
-        local targetPart = getAimbotTarget()
-        if targetPart and aimAt(targetPart, S.AimlockSmooth, dt) then aimedThisFrame = true end
-    end
-    if not aimedThisFrame then aimAccX, aimAccY = 0, 0 end
 
     pcall(function()
         if S.TriggerbotActive and not UserInputService:GetFocusedTextBox() and not Utils.isMouseOverHubUI() then
@@ -964,6 +1032,7 @@ local function updateESPAndAimbot(dt)
 end
 pcall(function() RunService:UnbindFromRenderStep("VoidESPUpdate") end)
 RunService:BindToRenderStep("VoidESPUpdate", Enum.RenderPriority.Camera.Value + 1, updateESPAndAimbot)
+RunService:BindToRenderStep("VoidAimbotUpdate", Enum.RenderPriority.Last.Value, updateAim)
 
 -- Sample rendered frames separately from the simulation heartbeat.
 do

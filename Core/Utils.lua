@@ -3242,6 +3242,7 @@ Utils.isPartVisible = function(part, char)
     if char then
         table.insert(filterList, char)
     end
+    table.insert(filterList, cam)
     visRaycastParams.FilterDescendantsInstances = filterList
     local result = Services.Workspace:Raycast(origin, direction, visRaycastParams)
     return result == nil
