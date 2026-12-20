@@ -14,7 +14,7 @@ local ALLOW_ALL_GAMES      = true
 local ALLOWED_PLACE_IDS    = { [0] = true }   -- solo si ALLOW_ALL_GAMES = false
 local ALLOWED_UNIVERSE_IDS = { [0] = true }
 local TAG_TEXT       = "NEXOS"
-local SHOW_EXECUTOR  = false     -- true = segunda linea pequena con el executor
+local SHOW_EXECUTOR  = true      -- mostrar el executor detectado en la segunda linea
 local SHOW_SELF      = false     -- true = ves tu propia etiqueta (para probar)
 local ADMIN_COLOR    = Color3.fromRGB(255, 214, 64)
 local SUB_ADMIN_COLOR= Color3.fromRGB(255, 150, 70)
@@ -81,13 +81,13 @@ end
 
 local function makeTag(head, u)
     local col = colorFor(u)
-    local twoLines = SHOW_EXECUTOR and type(u.executor) == "string" and u.executor ~= ""
+    local twoLines = SHOW_EXECUTOR
 
     local bb = Instance.new("BillboardGui")
     bb.Name = TAG_NAME
     bb.Adornee = head
-    bb.Size = UDim2.fromOffset(92, twoLines and 28 or 18)
-    bb.StudsOffsetWorldSpace = Vector3.new(0, 3.4, 0)
+    bb.Size = UDim2.fromOffset(148, twoLines and 38 or 22)
+    bb.StudsOffsetWorldSpace = Vector3.new(0, 3.65, 0)
     bb.MaxDistance = 80
     bb.AlwaysOnTop = false
     bb.ResetOnSpawn = false
@@ -97,7 +97,7 @@ local function makeTag(head, u)
     f.AnchorPoint = Vector2.new(0.5, 0.5)
     f.Position = UDim2.fromScale(0.5, 0.5)
     f.Size = UDim2.fromScale(0.8, 0.8)           -- crece al aparecer
-    f.BackgroundColor3 = Color3.fromRGB(10, 12, 16)
+    f.BackgroundColor3 = Color3.fromRGB(8, 13, 22)
     f.BackgroundTransparency = 1
     f.BorderSizePixel = 0
     f.Parent = bb
@@ -105,17 +105,17 @@ local function makeTag(head, u)
 
     local grad = Instance.new("UIGradient", f)     -- cristal: algo mas claro arriba
     grad.Rotation = 90
-    grad.Color = ColorSequence.new(Color3.fromRGB(34, 38, 46), Color3.fromRGB(10, 12, 16))
+    grad.Color = ColorSequence.new(Color3.fromRGB(30, 48, 66), Color3.fromRGB(7, 12, 20))
 
     local st = Instance.new("UIStroke", f)
     st.Color = col
-    st.Thickness = 1
+    st.Thickness = 1.35
     st.Transparency = 1
 
     local dot = Instance.new("Frame")
     dot.Name = "Dot"
-    dot.Size = UDim2.fromOffset(6, 6)
-    dot.Position = UDim2.new(0, 9, 0, twoLines and 8 or 6)
+    dot.Size = UDim2.fromOffset(7, 7)
+    dot.Position = UDim2.new(0, 10, 0, twoLines and 10 or 7)
     dot.BackgroundColor3 = col
     dot.BorderSizePixel = 0
     dot.BackgroundTransparency = 1
@@ -125,14 +125,14 @@ local function makeTag(head, u)
     local lbl = Instance.new("TextLabel")
     lbl.Name = "Label"
     lbl.BackgroundTransparency = 1
-    lbl.Size = UDim2.new(1, -24, 0, 18)
-    lbl.Position = UDim2.fromOffset(20, twoLines and 2 or 0)
+    lbl.Size = UDim2.new(1, -30, 0, 19)
+    lbl.Position = UDim2.fromOffset(24, twoLines and 3 or 1)
     lbl.Font = Enum.Font.GothamBold
-    lbl.TextSize = 10
+    lbl.TextSize = 12
     lbl.TextColor3 = Color3.new(1, 1, 1)
     lbl.TextTransparency = 1
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Text = textFor(u)
+    lbl.Text = "NEXOS"
     lbl.Parent = f
 
     local sub
@@ -140,15 +140,15 @@ local function makeTag(head, u)
         sub = Instance.new("TextLabel")
         sub.Name = "Sub"
         sub.BackgroundTransparency = 1
-        sub.Size = UDim2.new(1, -24, 0, 10)
-        sub.Position = UDim2.fromOffset(20, 15)
+        sub.Size = UDim2.new(1, -30, 0, 12)
+        sub.Position = UDim2.fromOffset(24, 20)
         sub.Font = Enum.Font.Gotham
-        sub.TextSize = 8
-        sub.TextColor3 = Color3.fromRGB(160, 168, 180)
+        sub.TextSize = 9
+        sub.TextColor3 = Color3.fromRGB(145, 205, 225)
         sub.TextTransparency = 1
         sub.TextXAlignment = Enum.TextXAlignment.Left
         sub.TextTruncate = Enum.TextTruncate.AtEnd
-        sub.Text = u.executor:sub(1, 24)
+        sub.Text = "EXECUTOR · " .. ((type(u.executor) == "string" and u.executor ~= "") and u.executor:sub(1, 20) or "NEXOS USER")
         sub.Parent = f
     end
 

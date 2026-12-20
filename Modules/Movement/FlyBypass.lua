@@ -239,6 +239,8 @@ local function stopFlightV2()
     if renderConn then renderConn:Disconnect(); renderConn = nil end
     if charAddedConn then charAddedConn:Disconnect(); charAddedConn = nil end
     if animConn then animConn:Disconnect(); animConn = nil end
+    if Utils.stopFlightEffects then Utils.stopFlightEffects() end
+    if Utils.stopFlightAnimation then Utils.stopFlightAnimation() end
 
     virtualPos = nil
     local char, hum, hrp = getCharacterParts()
@@ -273,6 +275,19 @@ local function stopFlightV2()
     restoreCollisions()
 end
 
+local function getFlightLean(hum)
+    local moving = hum and hum.MoveDirection.Magnitude > 0.05
+    moving = moving or UserInputService:IsKeyDown(Enum.KeyCode.W)
+        or UserInputService:IsKeyDown(Enum.KeyCode.A)
+        or UserInputService:IsKeyDown(Enum.KeyCode.S)
+        or UserInputService:IsKeyDown(Enum.KeyCode.D)
+    if not moving then return 0 end
+    if S.FlyBypassShiftBoost ~= false and UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+        return -14
+    end
+    return -8
+end
+
 local function startFlightV2()
     stopFlightV2()
     local char, hum, hrp = getCharacterParts()
@@ -288,6 +303,7 @@ local function startFlightV2()
         setHumanoidFlightStates(hum, true)
         bindAntiFallAnimation(char, hum)
         if Utils.playFlightAnimation then Utils.playFlightAnimation(char, hum) end
+        if Utils.startFlightEffects then Utils.startFlightEffects(hrp) end
     end
 
     steppedConn = RunService.Stepped:Connect(function()
@@ -313,7 +329,7 @@ local function startFlightV2()
 
         local cam = Workspace.CurrentCamera or workspace.CurrentCamera
         local lookVec = cam and cam.CFrame.LookVector or Vector3.new(0, 0, -1)
-        r.CFrame = CFrame.new(virtualPos, virtualPos + lookVec)
+        r.CFrame = CFrame.new(virtualPos, virtualPos + lookVec) * CFrame.Angles(math.rad(getFlightLean(h)), 0, 0)
     end)
     table.insert(S.Connections, steppedConn)
 
@@ -350,17 +366,17 @@ local function startFlightV2()
             virtualPos = virtualPos + (moveDir * (activeSpeed * frameDelta))
         end
 
-        r.CFrame = CFrame.new(virtualPos, virtualPos + lookVec)
+        r.CFrame = CFrame.new(virtualPos, virtualPos + lookVec) * CFrame.Angles(math.rad(getFlightLean(h)), 0, 0)
     end)
     table.insert(S.Connections, heartbeatConn)
 
     renderConn = RunService.RenderStepped:Connect(function()
         if not S.FlyBypass or (S.FlyBypassVersion == "V1") or not virtualPos then return end
-        local _, _, r = getCharacterParts()
+        local _, h, r = getCharacterParts()
         if r then
             local cam = Workspace.CurrentCamera or workspace.CurrentCamera
             local lookVec = cam and cam.CFrame.LookVector or Vector3.new(0, 0, -1)
-            r.CFrame = CFrame.new(virtualPos, virtualPos + lookVec)
+            r.CFrame = CFrame.new(virtualPos, virtualPos + lookVec) * CFrame.Angles(math.rad(getFlightLean(h)), 0, 0)
         end
     end)
     table.insert(S.Connections, renderConn)
@@ -384,6 +400,7 @@ local function startFlightV2()
                     setHumanoidFlightStates(newHum, true)
                     bindAntiFallAnimation(newChar, newHum)
                     if Utils.playFlightAnimation then Utils.playFlightAnimation(newChar, newHum) end
+                    if newHrp and Utils.startFlightEffects then Utils.startFlightEffects(newHrp) end
                 end
             end)
         end

@@ -2647,22 +2647,21 @@ Utils.updateFlyVelocity = function()
     end
     if Services.UserInputService:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp then dir = dir + Vector3.new(0, 1, 0) end
     if Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or State.mobileFlyDown then dir = dir - Vector3.new(0, 1, 0) end
+    local fast = Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftShift)
     if Utils.setFlightAnimationState then
-        Utils.setFlightAnimationState(Utils.getChar(), hum, dir.Magnitude > 0.05,
-            Services.UserInputService:IsKeyDown(Enum.KeyCode.LeftShift))
+        Utils.setFlightAnimationState(Utils.getChar(), hum, dir.Magnitude > 0.05, fast)
     end
-    bv.Velocity = (dir.Magnitude > 0) and (dir.Unit * S.FlySpeed) or Vector3.zero; bg.CFrame = cf
+    local lean = (dir.Magnitude > 0.05) and (fast and -14 or -8) or 0
+    bv.Velocity = (dir.Magnitude > 0) and (dir.Unit * S.FlySpeed) or Vector3.zero
+    bg.CFrame = cf * CFrame.Angles(math.rad(lean), 0, 0)
 end
 
 
--- Flight animation controller.
--- These are Marketplace animation-item IDs. Try extracting the Animation object
--- first (some catalog items wrap the actual animation asset), then fall back to
--- using the supplied ID directly.
+-- Flight animation controller: use Roblox's published Levitation animation assets directly.
+-- Normal flight keeps the floating pose; sprint uses the alternate levitation pose.
 local flightAnimationItems = {
-    Idle = 125352493738079,
-    Walk = 83549282405082,
-    Run = 100885450736160
+    Idle = 616006778,
+    Run = 616008087
 }
 local flightAnimationTracks = {}
 local flightAnimationAnimator
@@ -2670,47 +2669,18 @@ local activeFlightAnimation
 local flightAnimateScript
 local flightAnimateWasEnabled
 local flightAnimationLoading = false
+local flightAnimationFailed = {}
 local flightAnimationGeneration = 0
-
-local function resolveFlightAnimationId(itemId)
-    local ok, objects = pcall(function()
-        return game:GetObjects("rbxassetid://" .. tostring(itemId))
-    end)
-    if ok and type(objects) == "table" then
-        local found
-        for _, object in ipairs(objects) do
-            if object:IsA("Animation") and object.AnimationId ~= "" then
-                found = object.AnimationId
-                break
-            end
-            for _, descendant in ipairs(object:GetDescendants()) do
-                if descendant:IsA("Animation") and descendant.AnimationId ~= "" then
-                    found = descendant.AnimationId
-                    break
-                end
-            end
-            if found then break end
-        end
-        for _, object in ipairs(objects) do
-            pcall(function() object:Destroy() end)
-        end
-        if found then return found end
-    end
-    return "rbxassetid://" .. tostring(itemId)
-end
 
 local function setFlightAnimateEnabled(enabled)
     if enabled then
         if flightAnimateScript and flightAnimateScript.Parent then
-            pcall(function()
-                flightAnimateScript.Enabled = flightAnimateWasEnabled ~= false
-            end)
+            pcall(function() flightAnimateScript.Enabled = flightAnimateWasEnabled ~= false end)
         end
         flightAnimateScript = nil
         flightAnimateWasEnabled = nil
         return
     end
-
     local character = Utils.getChar and Utils.getChar()
     local animate = character and character:FindFirstChild("Animate")
     if animate and animate:IsA("LocalScript") then
@@ -2726,12 +2696,10 @@ function Utils.stopFlightAnimation()
     flightAnimationGeneration += 1
     flightAnimationLoading = false
     for _, track in pairs(flightAnimationTracks) do
-        pcall(function()
-            track:Stop(0.12)
-            track:Destroy()
-        end)
+        pcall(function() track:Stop(0.12); track:Destroy() end)
     end
     table.clear(flightAnimationTracks)
+    table.clear(flightAnimationFailed)
     flightAnimationAnimator = nil
     activeFlightAnimation = nil
     setFlightAnimateEnabled(true)
@@ -2744,45 +2712,40 @@ function Utils.setFlightAnimationState(character, humanoid, moving, fast)
         Utils.stopFlightAnimation()
         return
     end
-
-    -- The community Flying Animation Pack is an R15 set.
     if humanoid.RigType ~= Enum.HumanoidRigType.R15 then
         Utils.stopFlightAnimation()
         return
     end
-
     local animator = humanoid:FindFirstChildOfClass("Animator")
     if not animator then
-        -- Prefer the Animator created by Roblox's character controller.
         animator = Instance.new("Animator")
         animator.Parent = humanoid
     end
-
     if flightAnimationAnimator ~= animator then
         Utils.stopFlightAnimation()
         flightAnimationAnimator = animator
     end
 
-    local wanted = (not moving and "Idle") or (fast and "Run") or "Walk"
+    -- Keep the floating pose while moving; only sprint selects the alternate pose.
+    local wanted = fast and "Run" or "Idle"
     local current = flightAnimationTracks[wanted]
     if current and current.IsPlaying then
         activeFlightAnimation = wanted
         setFlightAnimateEnabled(false)
         return
     end
-    if flightAnimationLoading then return end
+    if flightAnimationFailed[wanted] or flightAnimationLoading then return end
 
+    -- Disable default locomotion immediately; otherwise Roblox's walk cycle wins
+    -- while the custom track is still loading.
+    setFlightAnimateEnabled(false)
     flightAnimationLoading = true
     flightAnimationGeneration += 1
     local generation = flightAnimationGeneration
     task.spawn(function()
-        local itemId = flightAnimationItems[wanted]
-        local animationId = resolveFlightAnimationId(itemId)
         local animation = Instance.new("Animation")
-        animation.AnimationId = animationId
-        local ok, track = pcall(function()
-            return animator:LoadAnimation(animation)
-        end)
+        animation.AnimationId = "rbxassetid://" .. tostring(flightAnimationItems[wanted])
+        local ok, track = pcall(function() return animator:LoadAnimation(animation) end)
         animation:Destroy()
 
         if generation ~= flightAnimationGeneration or flightAnimationAnimator ~= animator
@@ -2791,39 +2754,35 @@ function Utils.setFlightAnimationState(character, humanoid, moving, fast)
             flightAnimationLoading = false
             return
         end
-
         if not ok or not track then
             flightAnimationLoading = false
-            warn("[NEXOS] Could not load flight animation item " .. tostring(itemId)
-                .. ". The catalog item may not expose a playable AnimationId.")
+            flightAnimationFailed[wanted] = true
+            warn("[NEXOS] No se pudo cargar la animacion de vuelo " .. tostring(flightAnimationItems[wanted]))
             return
         end
 
         track.Priority = Enum.AnimationPriority.Action4
         track.Looped = true
-        for name, other in pairs(flightAnimationTracks) do
-            if name ~= wanted then pcall(function() other:Stop(0.1) end) end
+        for _, other in pairs(flightAnimationTracks) do
+            if other ~= track then pcall(function() other:Stop(0.1) end) end
         end
         if flightAnimationTracks[wanted] then
             pcall(function() flightAnimationTracks[wanted]:Stop(0.05); flightAnimationTracks[wanted]:Destroy() end)
         end
         flightAnimationTracks[wanted] = track
         activeFlightAnimation = wanted
-        pcall(function() track:Play(0.08, 1, 1) end)
+        pcall(function() track:Play(0.12, 1, 1) end)
         flightAnimationLoading = false
-
-        -- Stop default locomotion tracks so they cannot override the flight pose.
         pcall(function()
             for _, playing in ipairs(animator:GetPlayingAnimationTracks()) do
-                if playing ~= track then playing:Stop(0.08) end
+                if playing ~= track then playing:Stop(0.12) end
             end
         end)
         setFlightAnimateEnabled(false)
         task.delay(2, function()
             if generation == flightAnimationGeneration and flightAnimationTracks[wanted] == track
                 and track.Length <= 0 then
-                warn("[NEXOS] Flight animation did not load. Check the asset permissions and rig type.")
-                Utils.stopFlightAnimation()
+                warn("[NEXOS] La animacion no cargo; revisa permisos, rig R15 y disponibilidad del asset.")
             end
         end)
     end)
@@ -2833,11 +2792,61 @@ function Utils.playFlightAnimation(character, humanoid)
     Utils.setFlightAnimationState(character, humanoid, false, false)
 end
 
+-- Lightweight local flight streaks attached to the local character root.
+local flightEffectRoot
+local flightEffectObjects = {}
+function Utils.startFlightEffects(root)
+    if not root or not root:IsA("BasePart") then return end
+    if flightEffectRoot == root and #flightEffectObjects > 0 then return end
+    Utils.stopFlightEffects()
+    flightEffectRoot = root
+    for index, x in ipairs({-0.42, 0.42}) do
+        local a0 = Instance.new("Attachment")
+        a0.Name = "NEXOS_FlightTrailA" .. index
+        a0.Position = Vector3.new(x, -0.12, 0.55)
+        a0.Parent = root
+        local a1 = Instance.new("Attachment")
+        a1.Name = "NEXOS_FlightTrailB" .. index
+        a1.Position = Vector3.new(x, -0.12, 1.15)
+        a1.Parent = root
+        local trail = Instance.new("Trail")
+        trail.Name = "NEXOS_FlightTrail" .. index
+        trail.Attachment0 = a0
+        trail.Attachment1 = a1
+        trail.Lifetime = 0.24
+        trail.MinLength = 0.06
+        trail.FaceCamera = true
+        trail.LightEmission = 0.85
+        trail.LightInfluence = 0
+        trail.Color = ColorSequence.new(Color3.fromRGB(225, 250, 255), Color3.fromRGB(65, 190, 255))
+        trail.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.12),
+            NumberSequenceKeypoint.new(1, 1)
+        })
+        trail.WidthScale = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.18),
+            NumberSequenceKeypoint.new(1, 0)
+        })
+        trail.Enabled = true
+        trail.Parent = root
+        table.insert(flightEffectObjects, trail)
+        table.insert(flightEffectObjects, a0)
+        table.insert(flightEffectObjects, a1)
+    end
+end
+
+function Utils.stopFlightEffects()
+    for _, object in ipairs(flightEffectObjects) do pcall(function() object:Destroy() end) end
+    table.clear(flightEffectObjects)
+    flightEffectRoot = nil
+end
+
 local flySession
 local function releaseFly()
     local session = flySession
     flySession = nil
     Utils.stopFlightAnimation()
+    Utils.stopFlightEffects()
     if not session then return end
     if session.velocity then session.velocity:Destroy() end
     if session.gyro then session.gyro:Destroy() end
@@ -2856,6 +2865,7 @@ Utils.flyOn = function()
     flySession = {hum = hum, previous = hum.PlatformStand}
     if wallHum == hum then flySession.previous = wallPrevious end
     Utils.playFlightAnimation(char, hum)
+    Utils.startFlightEffects(hrp)
     hum.PlatformStand = true
     pcall(function() if hrp:FindFirstChild("VoidFlyBV") then hrp.VoidFlyBV:Destroy() end; if hrp:FindFirstChild("VoidFlyBG") then hrp.VoidFlyBG:Destroy() end end)
     local bv = Instance.new("BodyVelocity"); flySession.velocity = bv; bv.Name = "VoidFlyBV"; bv.MaxForce = Vector3.new(9e9, 9e9, 9e9); bv.Velocity = Vector3.zero; bv.Parent = hrp
