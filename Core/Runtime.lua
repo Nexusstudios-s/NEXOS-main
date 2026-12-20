@@ -1434,14 +1434,15 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
             end
         elseif S.FlingAllActive and myHRP then
             if S.FlingAllSelf ~= false then
-                -- SELF FLING sin giro: vibra en horizontal y empuja al contacto.
+                -- SELF FLING anclado al suelo: gira fuerte pero no gana altura.
                 wasSelfFling = true
 
-                -- Altura: resorte al suelo, sin empuje vertical.
                 local rp = RaycastParams.new()
                 rp.FilterType = Enum.RaycastFilterType.Exclude
                 rp.FilterDescendantsInstances = {myChar}
                 local floorHit = Workspace:Raycast(myHRP.Position + Vector3.new(0, 3, 0), Vector3.new(0, -80, 0), rp)
+
+                -- Corrige la altura con un resorte suave en vez de empujar hacia arriba.
                 local vy
                 if floorHit then
                     vy = math.clamp(((floorHit.Position.Y + 3) - myHRP.Position.Y) * 25, -80, 80)
@@ -1449,25 +1450,9 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                     vy = -25
                 end
 
-                -- Dirección del empuje: hacia donde caminas; si estás quieto, hacia donde miras.
-                local dir = (myHum and myHum.MoveDirection.Magnitude > 0.05) and myHum.MoveDirection or myHRP.CFrame.LookVector
-                dir = Vector3.new(dir.X, 0, dir.Z)
-                if dir.Magnitude < 0.01 then dir = Vector3.new(0, 0, 1) end
-                dir = dir.Unit
-
-                -- Pulso alterno: el personaje no rota, solo empuja.
-                selfFlingPulse = not selfFlingPulse
-                local sign = selfFlingPulse and 1 or -1
-                local push = S.FlingAllPush or 400
-
-                -- Se conserva el caminar normal encima del pulso.
-                local moveVel = Vector3.zero
-                if myHum then
-                    moveVel = myHum.MoveDirection * (myHum.WalkSpeed > 0 and myHum.WalkSpeed or 16)
-                end
-
-                myHRP.AssemblyLinearVelocity = Vector3.new(dir.X * push * sign + moveVel.X, vy, dir.Z * push * sign + moveVel.Z)
-                myHRP.AssemblyAngularVelocity = Vector3.zero
+                local v = myHRP.AssemblyLinearVelocity
+                myHRP.AssemblyLinearVelocity = Vector3.new(v.X, vy, v.Z)
+                myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
             else
                 wasSelfFling = false
                 -- MODO CAZA (comportamiento original)
