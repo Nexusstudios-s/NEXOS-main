@@ -2233,6 +2233,69 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         pcall(function() hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end)
     end
 
+    -- ===== Cargador de logo NEXOS (compartido, con descarga y respaldo) =====
+    -- Roblox NO soporta .webp en getcustomasset: hay que usar PNG.
+    -- 1) Busca el PNG en la carpeta del executor  2) si no esta, lo descarga y lo guarda
+    -- 3) si todo falla, muestra una "N" dibujada para que nunca quede un hueco vacio.
+    if not VH.applyNexOsLogo then
+        local LOGO_URL = "https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/main/NexOs_Assets/logo_web.png"
+        local LOGO_SAVE = "NexOs_Assets/logo_web.png"
+        local LOGO_PATHS = {
+            "NexOs_Assets/logo_web.png", "NEXOS-main/NexOs_Assets/logo_web.png",
+            "NEXOS/NexOs_Assets/logo_web.png", "logo_web.png",
+            "NexOs_Assets/NEXOS-logo.png", "NEXOS-logo.png",
+        }
+        local function findLocal()
+            local loader = getcustomasset or getsynasset
+            if type(loader) ~= "function" then return nil end
+            for _, path in ipairs(LOGO_PATHS) do
+                local exists = true
+                if type(isfile) == "function" then
+                    local okF, ex = pcall(isfile, path)
+                    exists = okF and ex == true
+                end
+                if exists then
+                    local ok, uri = pcall(loader, path)
+                    if ok and type(uri) == "string" and uri ~= "" then return uri end
+                end
+            end
+            return nil
+        end
+        local function download()
+            if type(writefile) ~= "function" then return nil end
+            local ok, data = pcall(function() return game:HttpGet(LOGO_URL, true) end)
+            -- un PNG valido empieza con \137PNG
+            if not ok or type(data) ~= "string" or data:sub(2, 4) ~= "PNG" then return nil end
+            if type(makefolder) == "function" and type(isfolder) == "function" then
+                pcall(function() if not isfolder("NexOs_Assets") then makefolder("NexOs_Assets") end end)
+            end
+            if not pcall(writefile, LOGO_SAVE, data) then return nil end
+            return findLocal()
+        end
+        local lastTry = 0
+        VH.applyNexOsLogo = function(img, fallbackLabel)
+            local function show(uri)
+                pcall(function()
+                    img.Image = uri
+                    img.Visible = true
+                    if fallbackLabel then fallbackLabel.Visible = false end
+                end)
+            end
+            if VH.NexOsLogoUri then return show(VH.NexOsLogoUri) end
+            local uri = findLocal()
+            if uri then VH.NexOsLogoUri = uri; return show(uri) end
+            if fallbackLabel then fallbackLabel.Visible = true end
+            if os.clock() - lastTry < 30 then return end
+            lastTry = os.clock()
+            task.spawn(function()
+                local u = download()
+                if u then VH.NexOsLogoUri = u; show(u)
+                else warn("[NEXOS] No se pudo cargar el logo. Pon logo_web.png (PNG, no webp) en la carpeta workspace/NexOs_Assets/.") end
+            end)
+        end
+    end
+    -- ========================================================================
+
     local function createNexOsNetworkTag(head, userData)
         local accent = (userData.is_admin == true and Color3.fromRGB(255, 205, 82))
             or (userData.is_sub_admin == true and Color3.fromRGB(255, 145, 95))
@@ -2300,37 +2363,18 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         logo.ScaleType = Enum.ScaleType.Fit
         logo.Parent = card
 
-        local assetLoader = getcustomasset or getsynasset
-        local assetPaths = {
-            "NexOs_Assets/logo_web.png",
-            "NEXOS-main/NexOs_Assets/logo_web.png",
-            "NEXOS/NexOs_Assets/logo_web.png",
-            "logo_web.png",
-            "NexOs_Assets/logo_web.webp",
-            "NEXOS-logo.webp",
-            "logo_web.webp"
-        }
-        local logoLoaded = false
-        if type(assetLoader) == "function" then
-            for _, assetPath in ipairs(assetPaths) do
-                local exists = true
-                if type(isfile) == "function" then
-                    local okFile, fileExists = pcall(isfile, assetPath)
-                    exists = okFile and fileExists == true
-                end
-                if exists then
-                    local okAsset, assetUri = pcall(assetLoader, assetPath)
-                    if okAsset and type(assetUri) == "string" and assetUri ~= "" then
-                        logo.Image = assetUri
-                        logoLoaded = true
-                        break
-                    end
-                end
-            end
-        end
-        if not logoLoaded then
-            warn("[NEXOS] No se pudo cargar el logo. Coloca logo_web.png en NexOs_Assets/logo_web.png y confirma que el executor admita getcustomasset/getsynasset.")
-        end
+        local mono = Instance.new("TextLabel")
+        mono.Name = "LogoFallback"
+        mono.BackgroundTransparency = 1
+        mono.Size = UDim2.fromOffset(34, 34)
+        mono.Position = UDim2.fromOffset(10, 9)
+        mono.Font = Enum.Font.GothamBlack
+        mono.Text = "N"
+        mono.TextSize = 26
+        mono.TextColor3 = accent
+        mono.Visible = false
+        mono.Parent = card
+        VH.applyNexOsLogo(logo, mono)
 
         local title = Instance.new("TextLabel")
         title.Name = "Brand"

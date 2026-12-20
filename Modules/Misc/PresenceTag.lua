@@ -79,6 +79,69 @@ local function textFor(u)
     return TAG_TEXT
 end
 
+-- ===== Cargador de logo NEXOS (compartido, con descarga y respaldo) =====
+-- Roblox NO soporta .webp en getcustomasset: hay que usar PNG.
+-- 1) Busca el PNG en la carpeta del executor  2) si no esta, lo descarga y lo guarda
+-- 3) si todo falla, muestra una "N" dibujada para que nunca quede un hueco vacio.
+if not VH.applyNexOsLogo then
+    local LOGO_URL = "https://raw.githubusercontent.com/Nexusstudios-s/NEXOS-main/main/NexOs_Assets/logo_web.png"
+    local LOGO_SAVE = "NexOs_Assets/logo_web.png"
+    local LOGO_PATHS = {
+        "NexOs_Assets/logo_web.png", "NEXOS-main/NexOs_Assets/logo_web.png",
+        "NEXOS/NexOs_Assets/logo_web.png", "logo_web.png",
+        "NexOs_Assets/NEXOS-logo.png", "NEXOS-logo.png",
+    }
+    local function findLocal()
+        local loader = getcustomasset or getsynasset
+        if type(loader) ~= "function" then return nil end
+        for _, path in ipairs(LOGO_PATHS) do
+            local exists = true
+            if type(isfile) == "function" then
+                local okF, ex = pcall(isfile, path)
+                exists = okF and ex == true
+            end
+            if exists then
+                local ok, uri = pcall(loader, path)
+                if ok and type(uri) == "string" and uri ~= "" then return uri end
+            end
+        end
+        return nil
+    end
+    local function download()
+        if type(writefile) ~= "function" then return nil end
+        local ok, data = pcall(function() return game:HttpGet(LOGO_URL, true) end)
+        -- un PNG valido empieza con \137PNG
+        if not ok or type(data) ~= "string" or data:sub(2, 4) ~= "PNG" then return nil end
+        if type(makefolder) == "function" and type(isfolder) == "function" then
+            pcall(function() if not isfolder("NexOs_Assets") then makefolder("NexOs_Assets") end end)
+        end
+        if not pcall(writefile, LOGO_SAVE, data) then return nil end
+        return findLocal()
+    end
+    local lastTry = 0
+    VH.applyNexOsLogo = function(img, fallbackLabel)
+        local function show(uri)
+            pcall(function()
+                img.Image = uri
+                img.Visible = true
+                if fallbackLabel then fallbackLabel.Visible = false end
+            end)
+        end
+        if VH.NexOsLogoUri then return show(VH.NexOsLogoUri) end
+        local uri = findLocal()
+        if uri then VH.NexOsLogoUri = uri; return show(uri) end
+        if fallbackLabel then fallbackLabel.Visible = true end
+        if os.clock() - lastTry < 30 then return end
+        lastTry = os.clock()
+        task.spawn(function()
+            local u = download()
+            if u then VH.NexOsLogoUri = u; show(u)
+            else warn("[NEXOS] No se pudo cargar el logo. Pon logo_web.png (PNG, no webp) en la carpeta workspace/NexOs_Assets/.") end
+        end)
+    end
+end
+-- ========================================================================
+
 local function makeTag(head, u)
     local col = colorFor(u)
     local twoLines = SHOW_EXECUTOR
@@ -112,8 +175,7 @@ local function makeTag(head, u)
     st.Thickness = 1.35
     st.Transparency = 1
 
-    -- Logo local incluido en el ZIP. En ejecutores compatibles, getcustomasset
-    -- carga el archivo NEXOS-logo.webp desde la carpeta de trabajo del script.
+    -- Logo (PNG) cargado con VH.applyNexOsLogo; si falla se muestra una "N".
     local logo = Instance.new("ImageLabel")
     logo.Name = "NEXOSLogo"
     logo.BackgroundTransparency = 1
@@ -123,13 +185,18 @@ local function makeTag(head, u)
     logo.ScaleType = Enum.ScaleType.Fit
     logo.Parent = f
 
-    local assetLoader = getcustomasset or getsynasset
-    if type(assetLoader) == "function" then
-        local okAsset, asset = pcall(assetLoader, "NEXOS-logo.webp")
-        if okAsset and type(asset) == "string" then
-            logo.Image = asset
-        end
-    end
+    local mono = Instance.new("TextLabel")
+    mono.Name = "LogoFallback"
+    mono.BackgroundTransparency = 1
+    mono.Size = UDim2.fromOffset(39, 39)
+    mono.Position = UDim2.fromOffset(7, 7)
+    mono.Font = Enum.Font.GothamBlack
+    mono.Text = "N"
+    mono.TextSize = 26
+    mono.TextColor3 = col
+    mono.Visible = false
+    mono.Parent = f
+    VH.applyNexOsLogo(logo, mono)
 
     local lbl = Instance.new("TextLabel")
     lbl.Name = "Label"
