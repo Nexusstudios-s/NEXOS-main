@@ -2205,9 +2205,150 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
 
     local request = (http and http.request) or http_request or (syn and syn.request)
 
+    local networkTagDisplayState = {}
+
+    local function restoreNetworkDisplay(username)
+        local saved = networkTagDisplayState[username]
+        if not saved then return end
+        local hum = saved.humanoid
+        if hum and hum.Parent then
+            pcall(function() hum.DisplayDistanceType = saved.displayType end)
+        end
+        networkTagDisplayState[username] = nil
+    end
+
+    local function hideDefaultPlayerName(username, character)
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        local saved = networkTagDisplayState[username]
+        if saved and saved.humanoid ~= hum then
+            restoreNetworkDisplay(username)
+            saved = nil
+        end
+        if not saved then
+            local previous
+            pcall(function() previous = hum.DisplayDistanceType end)
+            networkTagDisplayState[username] = { humanoid = hum, displayType = previous or Enum.HumanoidDisplayDistanceType.Viewer }
+        end
+        pcall(function() hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end)
+    end
+
+    local function createNexOsNetworkTag(head, userData)
+        local accent = (userData.is_admin == true and Color3.fromRGB(255, 205, 82))
+            or (userData.is_sub_admin == true and Color3.fromRGB(255, 145, 95))
+            or (State.currentThemeColor or Color3.fromRGB(80, 205, 225))
+        local executor = type(userData.executor) == "string" and userData.executor ~= ""
+            and userData.executor:sub(1, 22) or "NEXOS USER"
+
+        local bill = Instance.new("BillboardGui")
+        bill.Name = "NetworkUserTag"
+        bill.Adornee = head
+        bill.Size = UDim2.fromOffset(190, 52)
+        bill.StudsOffsetWorldSpace = Vector3.new(0, 3.35, 0)
+        bill.MaxDistance = 125
+        bill.AlwaysOnTop = true
+        bill.LightInfluence = 0
+        bill.ResetOnSpawn = false
+
+        local card = Instance.new("Frame")
+        card.Name = "NexOsCard"
+        card.Size = UDim2.fromScale(1, 1)
+        card.BackgroundColor3 = Color3.fromRGB(9, 15, 25)
+        card.BackgroundTransparency = 0.12
+        card.BorderSizePixel = 0
+        card.Parent = bill
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 10)
+        corner.Parent = card
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = accent
+        stroke.Thickness = 1.5
+        stroke.Transparency = 0.12
+        stroke.Parent = card
+
+        local gradient = Instance.new("UIGradient")
+        gradient.Rotation = 90
+        gradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(29, 43, 61)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(7, 11, 19))
+        })
+        gradient.Parent = card
+
+        local accentBar = Instance.new("Frame")
+        accentBar.Name = "AccentBar"
+        accentBar.Size = UDim2.new(0, 3, 1, -14)
+        accentBar.Position = UDim2.fromOffset(7, 7)
+        accentBar.BackgroundColor3 = accent
+        accentBar.BorderSizePixel = 0
+        accentBar.Parent = card
+        local barCorner = Instance.new("UICorner")
+        barCorner.CornerRadius = UDim.new(1, 0)
+        barCorner.Parent = accentBar
+
+        local logo = Instance.new("TextLabel")
+        logo.Name = "Logo"
+        logo.Size = UDim2.fromOffset(25, 25)
+        logo.Position = UDim2.fromOffset(16, 13)
+        logo.BackgroundColor3 = accent
+        logo.BackgroundTransparency = 0.08
+        logo.BorderSizePixel = 0
+        logo.Font = Enum.Font.GothamBlack
+        logo.Text = "N"
+        logo.TextSize = 16
+        logo.TextColor3 = Color3.fromRGB(8, 14, 22)
+        logo.Parent = card
+        local logoCorner = Instance.new("UICorner")
+        logoCorner.CornerRadius = UDim.new(0, 7)
+        logoCorner.Parent = logo
+
+        local title = Instance.new("TextLabel")
+        title.Name = "Brand"
+        title.BackgroundTransparency = 1
+        title.Position = UDim2.fromOffset(48, 7)
+        title.Size = UDim2.new(1, -56, 0, 21)
+        title.Font = Enum.Font.GothamBlack
+        title.Text = "NEXOS"
+        title.TextSize = 14
+        title.TextColor3 = Color3.fromRGB(245, 250, 255)
+        title.TextXAlignment = Enum.TextXAlignment.Left
+        title.Parent = card
+
+        local sub = Instance.new("TextLabel")
+        sub.Name = "Executor"
+        sub.BackgroundTransparency = 1
+        sub.Position = UDim2.fromOffset(48, 28)
+        sub.Size = UDim2.new(1, -56, 0, 16)
+        sub.Font = Enum.Font.GothamMedium
+        sub.Text = "EXECUTOR  •  " .. executor
+        sub.TextSize = 9
+        sub.TextColor3 = Color3.fromRGB(158, 190, 207)
+        sub.TextXAlignment = Enum.TextXAlignment.Left
+        sub.TextTruncate = Enum.TextTruncate.AtEnd
+        sub.Parent = card
+
+        local status = Instance.new("Frame")
+        status.Name = "OnlineDot"
+        status.Size = UDim2.fromOffset(6, 6)
+        status.Position = UDim2.new(1, -13, 0, 10)
+        status.BackgroundColor3 = Color3.fromRGB(75, 225, 155)
+        status.BorderSizePixel = 0
+        status.Parent = card
+        local statusCorner = Instance.new("UICorner")
+        statusCorner.CornerRadius = UDim.new(1, 0)
+        statusCorner.Parent = status
+
+        bill.Parent = head
+        return bill
+    end
+
     VH.clearNetworkTags = function()
-        for p, bill in pairs(networkTagsPool) do
+        for username, bill in pairs(networkTagsPool) do
             pcall(function() bill:Destroy() end)
+            restoreNetworkDisplay(username)
+        end
+        for username in pairs(networkTagDisplayState) do
+            restoreNetworkDisplay(username)
         end
         table.clear(networkTagsPool)
         State.activeNetworkUsersInServer = {}
@@ -2234,62 +2375,33 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
             if not activeInServer[username] or not S.NetworkTags or not S.ShowNetworkHeadTags then
                 pcall(function() bill:Destroy() end)
                 networkTagsPool[username] = nil
+                restoreNetworkDisplay(username)
             end
         end
 
-        if not S.NetworkTags or not S.ShowNetworkHeadTags then return end
+        if not S.NetworkTags or not S.ShowNetworkHeadTags then
+            for username in pairs(networkTagDisplayState) do restoreNetworkDisplay(username) end
+            return
+        end
 
         for username, userData in pairs(activeInServer) do
             local p = Players:FindFirstChild(username)
-            if p and p.Character and p.Character:FindFirstChild("Head") then
-                local head = p.Character.Head
+            local character = p and p.Character
+            local head = character and character:FindFirstChild("Head")
+            if head then
+                hideDefaultPlayerName(username, character)
                 local bill = networkTagsPool[username]
                 if not bill or bill.Parent ~= head then
                     if bill then pcall(function() bill:Destroy() end) end
-
-                    bill = Instance.new("BillboardGui")
-                    bill.Name = "NetworkUserTag"
-                    bill.Size = UDim2.new(0, 150, 0, 30)
-                    bill.Adornee = head
-                    bill.AlwaysOnTop = true
-                    bill.StudsOffset = Vector3.new(0, 2.5, 0)
-
-                    local frame = Instance.new("Frame")
-                    frame.Size = UDim2.new(1, 0, 1, 0)
-                    frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
-                    frame.BackgroundTransparency = 0.3
-                    frame.BorderSizePixel = 0
-                    frame.Parent = bill
-
-                    local corner = Instance.new("UICorner")
-                    corner.CornerRadius = UDim.new(0, 4)
-                    corner.Parent = frame
-
-                    local stroke = Instance.new("UIStroke")
-                    stroke.Color = userData.is_admin and Color3.fromRGB(255, 235, 59) or State.currentThemeColor
-                    stroke.Thickness = 1
-                    stroke.Parent = frame
-
-                    local label = Instance.new("TextLabel")
-                    label.Size = UDim2.new(1, 0, 1, 0)
-                    label.BackgroundTransparency = 1
-                    label.Name = "Identity"
-                    label.TextColor3 = Color3.fromRGB(255, 255, 255)
-                    label.Font = Enum.Font.GothamBold
-                    label.TextSize = 10
-                    label.RichText = true
-                    label.Parent = frame
-
-                    bill.Parent = head
+                    bill = createNexOsNetworkTag(head, userData)
                     networkTagsPool[username] = bill
-                end
-                local label = bill:FindFirstChild("Identity", true)
-                if label then
-                    local role = userData.is_admin == true and "Admin" or tostring(userData.executor or "Script User")
-                    local function escape(value)
-                        return (value:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+                else
+                    local sub = bill:FindFirstChild("Executor", true)
+                    if sub then
+                        local executor = type(userData.executor) == "string" and userData.executor ~= ""
+                            and userData.executor:sub(1, 22) or "NEXOS USER"
+                        sub.Text = "EXECUTOR  •  " .. executor
                     end
-                    label.Text = string.format("%s\n<font color='#9ba3af'>[%s]</font>", escape(p.DisplayName), escape(role:sub(1, 40)))
                 end
             end
         end
