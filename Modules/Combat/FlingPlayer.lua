@@ -23,6 +23,16 @@ local addSliderOption = UI.addSliderOption
 local saveConfig = VH.Config.saveConfig
 
 local KICK_ANIM_ID = "rbxassetid://136243915274013"
+-- Respaldo igual que el vuelo: si la animacion de arriba no carga (el juego no la permite),
+-- se usa una animacion oficial de Roblox, que carga en cualquier juego (R15).
+local KICK_FALLBACK_IDS = {
+    "rbxassetid://136688645927036", -- Patada voladora
+    "rbxassetid://122990265693059", -- Patada de casa redonda
+    "rbxassetid://98481111917153",  -- MEJOR patada de casa redonda
+    "rbxassetid://107652660092239", -- Triple patada de casa redonda
+    "rbxassetid://616006778",       -- Levitation (oficial de Roblox: carga en cualquier juego)
+}
+local kickResolvedId = nil -- ID que si funciono: la proxima vez se usa directo, sin esperar
 
 S.FlingAnim = S.FlingAnim ~= false
 S.FlingContinuous = S.FlingContinuous ~= false
@@ -84,7 +94,7 @@ local function resolveCatalogAnimationId(assetId)
     return nil
 end
 
-local function tryLoadKickTrack(animator, animId, generation)
+local function tryLoadKickTrack(animator, animId, generation, timeout)
     local animation = Instance.new("Animation")
     animation.Name = "NexOsFlingKick"
     animation.AnimationId = animId
@@ -102,7 +112,7 @@ local function tryLoadKickTrack(animator, animId, generation)
     end)
 
     local started = os.clock()
-    while track.Length <= 0 and os.clock() - started < 4 do
+    while track.Length <= 0 and os.clock() - started < (timeout or 4) do
         if generation ~= kickGeneration then
             pcall(function() track:Destroy() end)
             pcall(function() animation:Destroy() end)
@@ -138,19 +148,28 @@ local function playKick()
     kickLoading = true
     local generation = kickGeneration
     task.spawn(function()
-        local candidates = { KICK_ANIM_ID }
-        local innerId = resolveCatalogAnimationId(KICK_ANIM_ID)
-        if innerId and innerId ~= KICK_ANIM_ID then
-            table.insert(candidates, innerId)
+        local candidates = {}
+        if kickResolvedId then
+            table.insert(candidates, kickResolvedId)
+        else
+            table.insert(candidates, KICK_ANIM_ID)
+            local innerId = resolveCatalogAnimationId(KICK_ANIM_ID)
+            if innerId and innerId ~= KICK_ANIM_ID then
+                table.insert(candidates, innerId)
+            end
+            for _, fallbackId in ipairs(KICK_FALLBACK_IDS) do
+                table.insert(candidates, fallbackId)
+            end
         end
 
-        local loadedTrack
+        local loadedTrack, usedId
         local errors = {}
         for _, animId in ipairs(candidates) do
             if generation ~= kickGeneration then break end
-            local track, err = tryLoadKickTrack(animator, animId, generation)
+            local track, err = tryLoadKickTrack(animator, animId, generation, animId == KICK_ANIM_ID and 4 or 2)
             if track then
                 loadedTrack = track
+                usedId = animId
                 break
             end
             table.insert(errors, tostring(err))
@@ -169,6 +188,11 @@ local function playKick()
             return
         end
 
+        if usedId ~= KICK_ANIM_ID and kickResolvedId == nil then -- avisa solo la primera vez
+            warn("[NEXOS] La animacion de patada no esta permitida en este juego; usando animacion de Roblox.")
+            pcall(notify, "Tu animacion de patada no carga en este juego. Usando una de Roblox.", Color3.fromRGB(235, 169, 75))
+        end
+        kickResolvedId = usedId
         kickTrack = loadedTrack
         kickTrack.Priority = Enum.AnimationPriority.Action4
         kickTrack.Looped = true
