@@ -862,11 +862,8 @@ end
 local flingAllTarget, flingAllTime = nil, 0
 local lastFireTouchTime = 0
 local wasSelfFling = false
-local selfFlingPulse = false
-local selfFlingGroundY = nil
 local function releaseSelfFling()
     wasSelfFling = false
-    selfFlingGroundY = nil
     local hrp = getHRP()
     if hrp then
         hrp.AssemblyAngularVelocity = Vector3.zero
@@ -1436,46 +1433,25 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
             end
         elseif S.FlingAllActive and myHRP then
             if S.FlingAllSelf ~= false then
-                -- SELF FLING sin giro y con la altura bloqueada: no puede subir ni hundirse.
+                -- SELF FLING anclado al suelo: gira fuerte pero no gana altura.
                 wasSelfFling = true
 
                 local rp = RaycastParams.new()
                 rp.FilterType = Enum.RaycastFilterType.Exclude
                 rp.FilterDescendantsInstances = {myChar}
-                local floorHit = Workspace:Raycast(myHRP.Position + Vector3.new(0, 4, 0), Vector3.new(0, -120, 0), rp)
+                local floorHit = Workspace:Raycast(myHRP.Position + Vector3.new(0, 3, 0), Vector3.new(0, -80, 0), rp)
 
-                -- Altura objetivo suavizada: sigue escaleras y rampas sin teletransportarte.
+                -- Corrige la altura con un resorte suave en vez de empujar hacia arriba.
+                local vy
                 if floorHit then
-                    local targetY = floorHit.Position.Y + 3
-                    if selfFlingGroundY then
-                        selfFlingGroundY = selfFlingGroundY + math.clamp(targetY - selfFlingGroundY, -1, 1)
-                    else
-                        selfFlingGroundY = targetY
-                    end
-                elseif not selfFlingGroundY then
-                    selfFlingGroundY = myHRP.Position.Y
+                    vy = math.clamp(((floorHit.Position.Y + 3) - myHRP.Position.Y) * 25, -80, 80)
+                else
+                    vy = -25
                 end
 
-                -- Dirección del empuje: hacia donde caminas; si estás quieto, hacia donde miras.
-                local dir = (myHum and myHum.MoveDirection.Magnitude > 0.05) and myHum.MoveDirection or myHRP.CFrame.LookVector
-                dir = Vector3.new(dir.X, 0, dir.Z)
-                if dir.Magnitude < 0.01 then dir = Vector3.new(0, 0, 1) end
-                dir = dir.Unit
-
-                selfFlingPulse = not selfFlingPulse
-                local sign = selfFlingPulse and 1 or -1
-                local push = S.FlingAllPush or 250
-
-                local moveVel = Vector3.zero
-                if myHum then
-                    moveVel = myHum.MoveDirection * (myHum.WalkSpeed > 0 and myHum.WalkSpeed or 16)
-                end
-
-                -- Primero se fija la altura, después la velocidad (si va al revés se pierde).
-                local pos = myHRP.Position
-                myHRP.CFrame = CFrame.new(pos.X, selfFlingGroundY, pos.Z) * myHRP.CFrame.Rotation
-                myHRP.AssemblyLinearVelocity = Vector3.new(dir.X * push * sign + moveVel.X, 0, dir.Z * push * sign + moveVel.Z)
-                myHRP.AssemblyAngularVelocity = Vector3.zero
+                local v = myHRP.AssemblyLinearVelocity
+                myHRP.AssemblyLinearVelocity = Vector3.new(v.X, vy, v.Z)
+                myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
             else
                 wasSelfFling = false
                 -- MODO CAZA (comportamiento original)
