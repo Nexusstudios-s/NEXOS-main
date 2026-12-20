@@ -86,7 +86,7 @@ local function makeTag(head, u)
     local bb = Instance.new("BillboardGui")
     bb.Name = TAG_NAME
     bb.Adornee = head
-    bb.Size = UDim2.fromOffset(148, twoLines and 38 or 22)
+    bb.Size = UDim2.fromOffset(196, twoLines and 54 or 34)
     bb.StudsOffsetWorldSpace = Vector3.new(0, 3.65, 0)
     bb.MaxDistance = 80
     bb.AlwaysOnTop = false
@@ -96,12 +96,12 @@ local function makeTag(head, u)
     f.Name = "Pill"
     f.AnchorPoint = Vector2.new(0.5, 0.5)
     f.Position = UDim2.fromScale(0.5, 0.5)
-    f.Size = UDim2.fromScale(0.8, 0.8)           -- crece al aparecer
+    f.Size = UDim2.fromScale(0.82, 0.82)         -- entrada animada
     f.BackgroundColor3 = Color3.fromRGB(8, 13, 22)
     f.BackgroundTransparency = 1
     f.BorderSizePixel = 0
     f.Parent = bb
-    Instance.new("UICorner", f).CornerRadius = UDim.new(0, twoLines and 9 or 99)
+    Instance.new("UICorner", f).CornerRadius = UDim.new(0, 13)
 
     local grad = Instance.new("UIGradient", f)     -- cristal: algo mas claro arriba
     grad.Rotation = 90
@@ -112,24 +112,33 @@ local function makeTag(head, u)
     st.Thickness = 1.35
     st.Transparency = 1
 
-    local dot = Instance.new("Frame")
-    dot.Name = "Dot"
-    dot.Size = UDim2.fromOffset(7, 7)
-    dot.Position = UDim2.new(0, 10, 0, twoLines and 10 or 7)
-    dot.BackgroundColor3 = col
-    dot.BorderSizePixel = 0
-    dot.BackgroundTransparency = 1
-    dot.Parent = f
-    Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+    -- Logo local incluido en el ZIP. En ejecutores compatibles, getcustomasset
+    -- carga el archivo NEXOS-logo.webp desde la carpeta de trabajo del script.
+    local logo = Instance.new("ImageLabel")
+    logo.Name = "NEXOSLogo"
+    logo.BackgroundTransparency = 1
+    logo.Size = UDim2.fromOffset(39, 39)
+    logo.Position = UDim2.fromOffset(7, 7)
+    logo.ImageTransparency = 1
+    logo.ScaleType = Enum.ScaleType.Fit
+    logo.Parent = f
+
+    local assetLoader = getcustomasset or getsynasset
+    if type(assetLoader) == "function" then
+        local okAsset, asset = pcall(assetLoader, "NEXOS-logo.webp")
+        if okAsset and type(asset) == "string" then
+            logo.Image = asset
+        end
+    end
 
     local lbl = Instance.new("TextLabel")
     lbl.Name = "Label"
     lbl.BackgroundTransparency = 1
-    lbl.Size = UDim2.new(1, -30, 0, 19)
-    lbl.Position = UDim2.fromOffset(24, twoLines and 3 or 1)
-    lbl.Font = Enum.Font.GothamBold
-    lbl.TextSize = 12
-    lbl.TextColor3 = Color3.new(1, 1, 1)
+    lbl.Size = UDim2.new(1, -62, 0, 22)
+    lbl.Position = UDim2.fromOffset(51, twoLines and 7 or 6)
+    lbl.Font = Enum.Font.GothamBlack
+    lbl.TextSize = 15
+    lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
     lbl.TextTransparency = 1
     lbl.TextXAlignment = Enum.TextXAlignment.Left
     lbl.Text = "NEXOS"
@@ -140,11 +149,11 @@ local function makeTag(head, u)
         sub = Instance.new("TextLabel")
         sub.Name = "Sub"
         sub.BackgroundTransparency = 1
-        sub.Size = UDim2.new(1, -30, 0, 12)
-        sub.Position = UDim2.fromOffset(24, 20)
-        sub.Font = Enum.Font.Gotham
+        sub.Size = UDim2.new(1, -62, 0, 15)
+        sub.Position = UDim2.fromOffset(51, 29)
+        sub.Font = Enum.Font.GothamMedium
         sub.TextSize = 9
-        sub.TextColor3 = Color3.fromRGB(145, 205, 225)
+        sub.TextColor3 = Color3.fromRGB(190, 205, 220)
         sub.TextTransparency = 1
         sub.TextXAlignment = Enum.TextXAlignment.Left
         sub.TextTruncate = Enum.TextTruncate.AtEnd
@@ -154,21 +163,12 @@ local function makeTag(head, u)
 
     bb.Parent = head
 
-    -- entrada suave + punto que "respira"
-    tween(f, 0.28, {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0.2}, Enum.EasingStyle.Back)
-    tween(st, 0.28, {Transparency = 0.2})
-    tween(dot, 0.28, {BackgroundTransparency = 0})
+    -- Entrada suave y aparición conjunta del logo y los textos.
+    tween(f, 0.28, {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 0.12}, Enum.EasingStyle.Back)
+    tween(st, 0.28, {Transparency = 0.08})
+    tween(logo, 0.35, {ImageTransparency = 0})
     tween(lbl, 0.28, {TextTransparency = 0})
     if sub then tween(sub, 0.28, {TextTransparency = 0}) end
-    task.spawn(function()
-        while bb.Parent and dot.Parent do
-            tween(dot, 1.1, {BackgroundTransparency = 0.55}, Enum.EasingStyle.Sine)
-            task.wait(1.1)
-            if not (bb.Parent and dot.Parent) then break end
-            tween(dot, 1.1, {BackgroundTransparency = 0}, Enum.EasingStyle.Sine)
-            task.wait(1.1)
-        end
-    end)
     return bb
 end
 
