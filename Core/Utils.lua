@@ -3250,17 +3250,44 @@ end
 Utils.getAimbotTargetPart = function(char)
     if not char then return nil end
     local S = State.S
-    if S.AimbotPart == "Head" then return char:FindFirstChild("Head")
-    elseif S.AimbotPart == "Torso" then return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
-    elseif S.AimbotPart == "Random" then
-        local parts = {}
-        local head = char:FindFirstChild("Head")
-        local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
-        if head then table.insert(parts, head) end
-        if torso then table.insert(parts, torso) end
-        if #parts > 0 then return parts[math.random(1, #parts)] end
+    local head = char:FindFirstChild("Head")
+    local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+    local root = char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+
+    if S.AimbotPart == "Head" then return head or torso or root end
+    if S.AimbotPart == "Torso" then return torso or root or head end
+    if S.AimbotPart == "Random" then
+        local options = {}
+        if head and head:IsA("BasePart") then table.insert(options, head) end
+        if torso and torso:IsA("BasePart") then table.insert(options, torso) end
+        if #options > 0 then return options[math.random(1, #options)] end
     end
-    return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+    return head or torso or root
+end
+
+-- Cache NPC models briefly: scanning every Workspace descendant on every rendered
+-- frame is expensive in large games. Player characters are added separately.
+local aimbotNpcCache = {}
+local aimbotNpcCacheAt = 0
+local function refreshAimbotNpcCache(workspace, players, localPlayer)
+    if os.clock() - aimbotNpcCacheAt < 0.35 then return end
+    aimbotNpcCacheAt = os.clock()
+    local playerCharacters = {}
+    for _, player in ipairs(players:GetPlayers()) do
+        if player.Character then playerCharacters[player.Character] = true end
+    end
+    if localPlayer and localPlayer.Character then playerCharacters[localPlayer.Character] = true end
+
+    local found = {}
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("Model") and not playerCharacters[obj] then
+            local hum = obj:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 then
+                found[#found + 1] = obj
+            end
+        end
+    end
+    aimbotNpcCache = found
 end
 
 Utils.getAimbotTarget = function()
@@ -3268,65 +3295,65 @@ Utils.getAimbotTarget = function()
     local players = Services.Players
     local localPlayer = Services.LP
     local workspace = Services.Workspace
-    local cam = Services.Camera or (workspace and workspace.CurrentCamera)
-
-    if not players or not localPlayer or not cam then return nil end
+    local cam = workspace and (workspace.CurrentCamera or Services.Camera) or Services.Camera
+    if not players or not localPlayer or not workspace or not cam then return nil end
 
     local viewport = cam.ViewportSize
     if not viewport or viewport.X <= 0 or viewport.Y <= 0 then return nil end
 
-    -- Use the screen center consistently with the FOV circle.
     local center = Vector2.new(viewport.X * 0.5, viewport.Y * 0.5)
     local radius = math.max(tonumber(S.AimbotFOV) or 120, 1)
-    local closestDist = radius
-    local bestTarget = nil
+    local bestPart, bestScore = nil, radius
+    local candidates = {}
+    local seen = {}
+
+    local function addCandidate(model, player)
+        if not model or seen[model] then return end
+        seen[model] = true
+        candidates[#candidates + 1] = { model = model, player = player }
+    end
 
     for _, player in ipairs(players:GetPlayers()) do
-        if player ~= localPlayer then
-            local sameTeam = S.AimbotTeamCheck
-                and localPlayer.Team ~= nil
-                and player.Team ~= nil
+        if player ~= localPlayer then addCandidate(player.Character, player) end
+    end
+
+    if S.AimbotNPCs ~= false then
+        refreshAimbotNpcCache(workspace, players, localPlayer)
+        for _, model in ipairs(aimbotNpcCache) do addCandidate(model, nil) end
+    end
+
+    for _, candidate in ipairs(candidates) do
+        local character = candidate.model
+        local player = candidate.player
+        if character and character.Parent then
+            local humanoid = character:FindFirstChildOfClass("Humanoid")
+            local sameTeam = player and S.AimbotTeamCheck
+                and localPlayer.Team ~= nil and player.Team ~= nil
                 and player.Team == localPlayer.Team
+            local ignoreFriend = false
+            if player and S.AimbotIgnoreFriends then
+                local ok, result = pcall(function()
+                    return Utils.checkFriendship(player.UserId)
+                end)
+                ignoreFriend = ok and result == true
+            end
 
-            if not sameTeam then
-                local ignoreFriend = false
-                if S.AimbotIgnoreFriends then
-                    local ok, result = pcall(function()
-                        return Utils.checkFriendship(player.UserId)
-                    end)
-                    ignoreFriend = ok and result == true
-                end
-
-                if not ignoreFriend then
-                    local character = player.Character
-                    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-
-                    if character and humanoid and humanoid.Health > 0 then
-                        local part = Utils.getAimbotTargetPart(character)
-
-                        if part and part:IsA("BasePart") and part:IsDescendantOf(character) then
-                            local screenPoint, onScreen = cam:WorldToViewportPoint(part.Position)
-
-                            if onScreen and screenPoint.Z > 0 then
-                                local screenDistance = (
-                                    Vector2.new(screenPoint.X, screenPoint.Y) - center
-                                ).Magnitude
-
-                                if screenDistance < closestDist then
-                                    local visible = true
-
-                                    if S.AimbotVisibility then
-                                        local ok, result = pcall(function()
-                                            return Utils.isPartVisible(part, character)
-                                        end)
-                                        visible = ok and result == true
-                                    end
-
-                                    if visible then
-                                        closestDist = screenDistance
-                                        bestTarget = part
-                                    end
-                                end
+            if humanoid and humanoid.Health > 0 and not sameTeam and not ignoreFriend then
+                local part = Utils.getAimbotTargetPart(character)
+                if part and part:IsA("BasePart") and part:IsDescendantOf(character) then
+                    local screenPoint, onScreen = cam:WorldToViewportPoint(part.Position)
+                    if onScreen and screenPoint.Z > 0 then
+                        local screenDistance = (Vector2.new(screenPoint.X, screenPoint.Y) - center).Magnitude
+                        if screenDistance <= bestScore then
+                            local visible = true
+                            if S.AimbotVisibility then
+                                local ok, result = pcall(Utils.isPartVisible, part, character)
+                                visible = ok and result == true
+                            end
+                            if visible then
+                                -- Slightly prefer an already selected target to prevent flicker.
+                                bestScore = screenDistance
+                                bestPart = part
                             end
                         end
                     end
@@ -3335,7 +3362,7 @@ Utils.getAimbotTarget = function()
         end
     end
 
-    return bestTarget
+    return bestPart
 end
 
 Utils.getBoundingBox = function(char)
