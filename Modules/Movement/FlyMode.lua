@@ -40,4 +40,17 @@ registerModule("Movement", "Fly Mode", 300, 50, true, S.Fly, function(v)
         flyOff()
     end
     saveConfig()
-end, function(drawer) addSliderOption(drawer, "Speed multiplier", 10, 300, S.FlySpeed, function(v) S.FlySpeed = v; saveConfig() end) end, false)
+end, function(drawer)
+    if UI.addDropdownOption and Utils.FlightAnimSetNames then
+        local names = Utils.FlightAnimSetNames
+        local idx = table.find(names, S.FlightAnimSet or "Flight Pack") or 1
+        UI.addDropdownOption(drawer, "Flight Animation", names, idx, function(_, opt)
+            if type(opt) == "string" and table.find(names, opt) then
+                S.FlightAnimSet = opt
+                if Utils.stopFlightAnimation then Utils.stopFlightAnimation() end
+                saveConfig()
+            end
+        end)
+    end
+    addSliderOption(drawer, "Speed multiplier", 10, 300, S.FlySpeed, function(v) S.FlySpeed = v; saveConfig() end)
+end, false)

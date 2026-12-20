@@ -480,6 +480,17 @@ end, function(drawer)
             end
         end)
     end
+    if UI.addDropdownOption and Utils.FlightAnimSetNames then
+        local names = Utils.FlightAnimSetNames
+        local idx = table.find(names, S.FlightAnimSet or "Flight Pack") or 1
+        UI.addDropdownOption(drawer, "Flight Animation", names, idx, function(_, opt)
+            if type(opt) == "string" and table.find(names, opt) then
+                S.FlightAnimSet = opt
+                if Utils.stopFlightAnimation then Utils.stopFlightAnimation() end
+                saveConfig()
+            end
+        end)
+    end
     addSliderOption(drawer, "Bypass Speed factor", 10, 300, S.FlySpeed or 60, function(v)
         S.FlySpeed = v
         saveConfig()

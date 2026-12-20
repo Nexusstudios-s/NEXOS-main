@@ -2657,20 +2657,29 @@ Utils.updateFlyVelocity = function()
 end
 
 
--- Flight animation controller: use Roblox's published Levitation animation assets directly.
--- Normal flight keeps the floating pose; sprint uses the alternate levitation pose.
-local flightAnimationItems = {
-    Idle = 616006778,
-    Run = 616008087
+-- Flight animation controller.
+-- IMPORTANTE: los IDs van como TEXTO. Luau convierte numeros de 15+ digitos a notacion
+-- cientifica con tostring() (100885450736160 -> "1.0088545073616e+14") y el asset fallaba.
+-- Slots: Idle = quieto (flotando), Move = moviendose, Fast = Shift / sprint.
+local FLIGHT_ANIM_SETS = {
+    -- Paquete de animacion de vuelo (catalogo): caminata y carrera. Quieto usa el hover de Levitation.
+    ["Flight Pack"] = { Idle = "616006778", Move = "83549282405082", Fast = "100885450736160" },
+    -- Original (Levitation de Roblox).
+    ["Levitation"]  = { Idle = "616006778", Move = "616006778", Fast = "616008087" },
 }
-local flightAnimationTracks = {}
+local FLIGHT_ANIM_FALLBACK_SET = "Levitation"
+Utils.FlightAnimSetNames = { "Flight Pack", "Levitation", "Off" }
+
+local flightTracks = {}            -- assetId(string) -> AnimationTrack ya cargado
+local flightResolved = {}          -- assetId(string) -> AnimationId que si funciono (se conserva entre sesiones)
+local flightFailed = {}            -- assetId(string) -> true si no se pudo cargar
+local flightLoading = {}           -- assetId(string) -> true mientras carga
 local flightAnimationAnimator
-local activeFlightAnimation
+local activeFlightAnimation        -- assetId activo
 local flightAnimateScript
 local flightAnimateWasEnabled
-local flightAnimationLoading = false
-local flightAnimationFailed = {}
 local flightAnimationGeneration = 0
+local flightWarned = false
 
 local function setFlightAnimateEnabled(enabled)
     if enabled then
@@ -2694,15 +2703,118 @@ end
 
 function Utils.stopFlightAnimation()
     flightAnimationGeneration += 1
-    flightAnimationLoading = false
-    for _, track in pairs(flightAnimationTracks) do
+    for _, track in pairs(flightTracks) do
         pcall(function() track:Stop(0.12); track:Destroy() end)
     end
-    table.clear(flightAnimationTracks)
-    table.clear(flightAnimationFailed)
+    table.clear(flightTracks)
+    table.clear(flightLoading)
+    table.clear(flightFailed)
     flightAnimationAnimator = nil
     activeFlightAnimation = nil
+    flightWarned = false
     setFlightAnimateEnabled(true)
+end
+
+-- Algunos assets del catalogo son "envoltorios": el AnimationId real se obtiene con GetObjects.
+local function resolveCatalogAnimationId(assetId)
+    local found
+    pcall(function()
+        local objs = game:GetObjects("rbxassetid://" .. assetId)
+        for _, obj in ipairs(objs) do
+            if obj:IsA("Animation") and obj.AnimationId ~= "" then
+                found = found or obj.AnimationId
+            end
+            for _, d in ipairs(obj:GetDescendants()) do
+                if d:IsA("Animation") and d.AnimationId ~= "" then
+                    found = found or d.AnimationId
+                end
+            end
+            pcall(function() obj:Destroy() end)
+        end
+    end)
+    return found
+end
+
+-- Carga un track y comprueba que de verdad exista (Length > 0). Devuelve el track o nil.
+local function tryLoadFlightTrack(animator, animId, generation)
+    local animation = Instance.new("Animation")
+    animation.Name = "NexOsFlightAnim"
+    animation.AnimationId = animId
+    local ok, track = pcall(function() return animator:LoadAnimation(animation) end)
+    if not ok or not track then
+        animation:Destroy()
+        return nil
+    end
+    pcall(function() game:GetService("ContentProvider"):PreloadAsync({animation}) end)
+    local t0 = os.clock()
+    while track.Length <= 0 and os.clock() - t0 < 3 do
+        if generation ~= flightAnimationGeneration then break end
+        task.wait(0.05)
+    end
+    animation:Destroy()
+    if track.Length <= 0 then
+        pcall(function() track:Destroy() end)
+        return nil
+    end
+    return track
+end
+
+local function activateFlightTrack(assetId)
+    local track = flightTracks[assetId]
+    if not track then return false end
+    for id, other in pairs(flightTracks) do
+        if id ~= assetId then pcall(function() other:Stop(0.15) end) end
+    end
+    if not track.IsPlaying then
+        pcall(function() track:Play(0.15, 1, 1) end)
+    end
+    activeFlightAnimation = assetId
+    setFlightAnimateEnabled(false)
+    return true
+end
+
+local function loadFlightTrackAsync(animator, character, humanoid, assetId)
+    if flightLoading[assetId] or flightFailed[assetId] then return end
+    flightLoading[assetId] = true
+    local generation = flightAnimationGeneration
+    task.spawn(function()
+        local candidates = {}
+        if flightResolved[assetId] then table.insert(candidates, flightResolved[assetId]) end
+        table.insert(candidates, "rbxassetid://" .. assetId)
+
+        local track, usedId
+        local tried = {}
+        local function attempt(animId)
+            if track or tried[animId] then return end
+            tried[animId] = true
+            track = tryLoadFlightTrack(animator, animId, generation)
+            if track then usedId = animId end
+        end
+        for _, animId in ipairs(candidates) do attempt(animId) end
+        if not track and generation == flightAnimationGeneration then
+            local real = resolveCatalogAnimationId(assetId)
+            if real then attempt(real) end
+        end
+
+        flightLoading[assetId] = nil
+        if generation ~= flightAnimationGeneration or flightAnimationAnimator ~= animator
+            or not character.Parent or humanoid.Health <= 0 then
+            if track then pcall(function() track:Destroy() end) end
+            return
+        end
+        if not track then
+            flightFailed[assetId] = true
+            warn("[NEXOS] No se pudo cargar la animacion de vuelo " .. assetId)
+            return
+        end
+
+        flightResolved[assetId] = usedId
+        track.Priority = Enum.AnimationPriority.Action4
+        track.Looped = true
+        flightTracks[assetId] = track
+        -- solo se activa si sigue siendo la que se necesita (el siguiente frame la selecciona)
+        if activeFlightAnimation == nil then activateFlightTrack(assetId) end
+    end)
 end
 
 function Utils.setFlightAnimationState(character, humanoid, moving, fast)
@@ -2710,6 +2822,11 @@ function Utils.setFlightAnimationState(character, humanoid, moving, fast)
     humanoid = humanoid or (character and character:FindFirstChildOfClass("Humanoid"))
     if not character or not humanoid or humanoid.Health <= 0 then
         Utils.stopFlightAnimation()
+        return
+    end
+    local setName = State.S and State.S.FlightAnimSet or "Flight Pack"
+    if setName == "Off" then
+        if flightAnimationAnimator then Utils.stopFlightAnimation() end
         return
     end
     if humanoid.RigType ~= Enum.HumanoidRigType.R15 then
@@ -2726,66 +2843,38 @@ function Utils.setFlightAnimationState(character, humanoid, moving, fast)
         flightAnimationAnimator = animator
     end
 
-    -- Keep the floating pose while moving; only sprint selects the alternate pose.
-    local wanted = fast and "Run" or "Idle"
-    local current = flightAnimationTracks[wanted]
-    if current and current.IsPlaying then
-        activeFlightAnimation = wanted
-        setFlightAnimateEnabled(false)
+    local slot = fast and "Fast" or (moving and "Move" or "Idle")
+    local set = FLIGHT_ANIM_SETS[setName] or FLIGHT_ANIM_SETS["Flight Pack"]
+    local fallbackSet = FLIGHT_ANIM_SETS[FLIGHT_ANIM_FALLBACK_SET]
+
+    local wanted = set[slot]
+    if flightFailed[wanted] then wanted = fallbackSet[slot] end
+    if flightFailed[wanted] then
+        -- ni siquiera la de respaldo funciona: se devuelven las animaciones normales
+        if not flightWarned then
+            flightWarned = true
+            warn("[NEXOS] Ninguna animacion de vuelo cargo; revisa que el personaje sea R15.")
+        end
+        setFlightAnimateEnabled(true)
         return
     end
-    if flightAnimationFailed[wanted] or flightAnimationLoading then return end
 
-    -- Disable default locomotion immediately; otherwise Roblox's walk cycle wins
-    -- while the custom track is still loading.
-    setFlightAnimateEnabled(false)
-    flightAnimationLoading = true
-    flightAnimationGeneration += 1
-    local generation = flightAnimationGeneration
-    task.spawn(function()
-        local animation = Instance.new("Animation")
-        animation.AnimationId = "rbxassetid://" .. tostring(flightAnimationItems[wanted])
-        local ok, track = pcall(function() return animator:LoadAnimation(animation) end)
-        animation:Destroy()
+    local track = flightTracks[wanted]
+    if track then
+        if activeFlightAnimation ~= wanted or not track.IsPlaying then
+            activateFlightTrack(wanted)
+        end
+        return
+    end
 
-        if generation ~= flightAnimationGeneration or flightAnimationAnimator ~= animator
-            or not character.Parent or humanoid.Health <= 0 then
-            if ok and track then pcall(function() track:Destroy() end) end
-            flightAnimationLoading = false
-            return
-        end
-        if not ok or not track then
-            flightAnimationLoading = false
-            flightAnimationFailed[wanted] = true
-            warn("[NEXOS] No se pudo cargar la animacion de vuelo " .. tostring(flightAnimationItems[wanted]))
-            return
-        end
-
-        track.Priority = Enum.AnimationPriority.Action4
-        track.Looped = true
-        for _, other in pairs(flightAnimationTracks) do
-            if other ~= track then pcall(function() other:Stop(0.1) end) end
-        end
-        if flightAnimationTracks[wanted] then
-            pcall(function() flightAnimationTracks[wanted]:Stop(0.05); flightAnimationTracks[wanted]:Destroy() end)
-        end
-        flightAnimationTracks[wanted] = track
-        activeFlightAnimation = wanted
-        pcall(function() track:Play(0.12, 1, 1) end)
-        flightAnimationLoading = false
-        pcall(function()
-            for _, playing in ipairs(animator:GetPlayingAnimationTracks()) do
-                if playing ~= track then playing:Stop(0.12) end
-            end
-        end)
-        setFlightAnimateEnabled(false)
-        task.delay(2, function()
-            if generation == flightAnimationGeneration and flightAnimationTracks[wanted] == track
-                and track.Length <= 0 then
-                warn("[NEXOS] La animacion no cargo; revisa permisos, rig R15 y disponibilidad del asset.")
-            end
-        end)
-    end)
+    -- Aun no esta cargada: se carga en segundo plano. Mientras tanto sigue la anterior
+    -- (o la de hover si todavia no hay ninguna) y se precargan las demas del set.
+    loadFlightTrackAsync(animator, character, humanoid, wanted)
+    if not activeFlightAnimation then
+        local idleId = set.Idle
+        if flightFailed[idleId] then idleId = fallbackSet.Idle end
+        if idleId ~= wanted then loadFlightTrackAsync(animator, character, humanoid, idleId) end
+    end
 end
 
 function Utils.playFlightAnimation(character, humanoid)
