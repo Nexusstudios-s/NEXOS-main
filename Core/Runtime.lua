@@ -2286,8 +2286,9 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         barCorner.CornerRadius = UDim.new(1, 0)
         barCorner.Parent = accentBar
 
-        -- Logo real de NEXOS (imagen del pingüino con corona).
-        -- El archivo se incluye en NexOs_Assets/logo_web.png dentro del ZIP.
+        -- Logo real de NEXOS (pingüino con corona).
+        -- Se busca tanto en la carpeta de assets del proyecto como en la raíz
+        -- del executor, para tolerar distintas ubicaciones de instalación.
         local logo = Instance.new("ImageLabel")
         logo.Name = "Logo"
         logo.Size = UDim2.fromOffset(34, 34)
@@ -2299,11 +2300,18 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         logo.ScaleType = Enum.ScaleType.Fit
         logo.Parent = card
 
-        -- Los ejecutores no comparten todos la misma función/ruta de assets.
-        -- Probamos la ruta incluida en el proyecto y una ruta raíz de respaldo.
         local assetLoader = getcustomasset or getsynasset
+        local assetPaths = {
+            "NexOs_Assets/logo_web.png",
+            "NEXOS-main/NexOs_Assets/logo_web.png",
+            "NEXOS/NexOs_Assets/logo_web.png",
+            "logo_web.png",
+            "NexOs_Assets/logo_web.webp",
+            "NEXOS-logo.webp",
+            "logo_web.webp"
+        }
+        local logoLoaded = false
         if type(assetLoader) == "function" then
-            local assetPaths = {"NexOs_Assets/logo_web.png", "logo_web.png"}
             for _, assetPath in ipairs(assetPaths) do
                 local exists = true
                 if type(isfile) == "function" then
@@ -2314,10 +2322,14 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
                     local okAsset, assetUri = pcall(assetLoader, assetPath)
                     if okAsset and type(assetUri) == "string" and assetUri ~= "" then
                         logo.Image = assetUri
+                        logoLoaded = true
                         break
                     end
                 end
             end
+        end
+        if not logoLoaded then
+            warn("[NEXOS] No se pudo cargar el logo. Coloca logo_web.png en NexOs_Assets/logo_web.png y confirma que el executor admita getcustomasset/getsynasset.")
         end
 
         local title = Instance.new("TextLabel")
