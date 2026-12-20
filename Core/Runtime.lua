@@ -861,6 +861,17 @@ do
 end
 local flingAllTarget, flingAllTime = nil, 0
 local lastFireTouchTime = 0
+local wasSelfFling = false
+local function releaseSelfFling()
+    wasSelfFling = false
+    local hrp = getHRP()
+    if hrp then
+        hrp.AssemblyAngularVelocity = Vector3.zero
+        local v = hrp.AssemblyLinearVelocity
+        hrp.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
+    end
+end
+Utils.registerCleanup("SelfFling", releaseSelfFling)
 
 function State.releaseWallRun()
     local hum = State.wallHum
@@ -1394,6 +1405,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
 
     pcall(function()
         if S.FlingActive and S.FlingTarget and myHRP then
+            wasSelfFling = false
             if not S.FlingTarget:IsDescendantOf(Players) then
                 S.FlingActive = false
                 local mod = moduleButtons and moduleButtons["Fling Player"]
@@ -1421,11 +1433,27 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
             end
         elseif S.FlingAllActive and myHRP then
             if S.FlingAllSelf ~= false then
-                -- SELF FLING: no busca jugadores, no se pega a ellos.
-                -- Solo te flingea a ti mismo en el sitio; lo que toques sale volando.
-                myHRP.AssemblyLinearVelocity = Vector3.new(0, 1000, 0)
-                myHRP.AssemblyAngularVelocity = Vector3.new(0, 50000, 0)
+                -- SELF FLING anclado al suelo: gira fuerte pero no gana altura.
+                wasSelfFling = true
+
+                local rp = RaycastParams.new()
+                rp.FilterType = Enum.RaycastFilterType.Exclude
+                rp.FilterDescendantsInstances = {myChar}
+                local floorHit = Workspace:Raycast(myHRP.Position + Vector3.new(0, 3, 0), Vector3.new(0, -80, 0), rp)
+
+                -- Corrige la altura con un resorte suave en vez de empujar hacia arriba.
+                local vy
+                if floorHit then
+                    vy = math.clamp(((floorHit.Position.Y + 3) - myHRP.Position.Y) * 25, -80, 80)
+                else
+                    vy = -25
+                end
+
+                local v = myHRP.AssemblyLinearVelocity
+                myHRP.AssemblyLinearVelocity = Vector3.new(v.X, vy, v.Z)
+                myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
             else
+                wasSelfFling = false
                 -- MODO CAZA (comportamiento original)
                 local now = tick()
                 local targetChar = flingAllTarget and flingAllTarget.Character
@@ -1441,6 +1469,8 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                     myHRP.AssemblyLinearVelocity = Vector3.new(0, 1000, 0); myHRP.AssemblyAngularVelocity = Vector3.new(0, 50000, 0)
                 end
             end
+        elseif wasSelfFling then
+            releaseSelfFling()
         end
     end)
 end))
