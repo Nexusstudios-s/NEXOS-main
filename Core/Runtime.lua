@@ -121,7 +121,10 @@ local function getNodePosition(char, node)
             if rigName then attach = part:FindFirstChild(rigName) end
         end
         if attach and attach:IsA("Attachment") then
-            return attach.WorldPosition
+            -- Attachment.WorldPosition se actualiza con un frame de retraso respecto a la parte
+            -- (el esqueleto quedaba "detras" del jugador al caminar). Se calcula a mano con el
+            -- CFrame actual de la parte, que siempre esta al dia.
+            return part.CFrame:PointToWorldSpace(attach.Position)
         end
     end
     return part.Position
@@ -1079,7 +1082,9 @@ local function updateESPAndAimbot(dt)
     end
 end
 pcall(function() RunService:UnbindFromRenderStep("VoidESPUpdate") end)
-RunService:BindToRenderStep("VoidESPUpdate", Enum.RenderPriority.Camera.Value + 1, updateESPAndAimbot)
+-- El ESP se dibuja DESPUES de la camara del juego y del aimbot (que corre en Last), para proyectar
+-- con la camara final de este frame. Antes iba en Camera+1 y todo el ESP se veia un frame atrasado.
+RunService:BindToRenderStep("VoidESPUpdate", Enum.RenderPriority.Last.Value + 10, updateESPAndAimbot)
 RunService:BindToRenderStep("VoidAimbotUpdate", Enum.RenderPriority.Last.Value, updateAim)
 
 -- Sample rendered frames separately from the simulation heartbeat.
