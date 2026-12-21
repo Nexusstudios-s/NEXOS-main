@@ -561,10 +561,12 @@ local function updateAim(dt)
     if showDebug and State.aimDebugLabel then
         aimState.firstPerson = aimIsFirstPerson(Camera)
         State.aimDebugLabel.Text = string.format(
-            "AIM DEBUG\nHold: %s | 1st person: %s | mousemoverel: %s\nMethod: %s\nTarget: %s | error: %.1f deg",
+            "AIM DEBUG\nHold: %s | 1st person: %s | mousemoverel: %s\nMethod: %s\nTarget: %s | error: %.1f deg\nWall check: %s",
             tostring(pressed), tostring(aimState.firstPerson), tostring(type(mousemoverel) == "function"),
             hasTarget and aimState.active or "-", hasTarget and aimState.target or "none (outside FOV / no enemy)",
-            hasTarget and math.deg(aimState.err) or 0)
+            hasTarget and math.deg(aimState.err) or 0,
+            S.AimbotVisibility and ("ON | last blocked by: " .. tostring(Utils.visDebug and Utils.visDebug.by or "-")
+                .. (Utils.visDebug and Utils.visDebug.by and string.format(" (%.1fs ago)", os.clock() - Utils.visDebug.at) or "")) or "OFF")
     end
 end
 

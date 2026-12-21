@@ -34,7 +34,8 @@ local TARGETS = {"Crosshair", "Nearest"}
 
 local held            -- Player agarrado
 local statusRow
-local conns = {}
+local conns = {}        -- bucles (solo mientras el modulo esta encendido)
+local keyConn           -- la tecla se escucha SIEMPRE, asi funciona aunque no hayas encendido el modulo
 local warnedOwner = false
 
 local function rootOf(p)
@@ -150,7 +151,20 @@ local function pickTarget()
     return best
 end
 
+local start
+
+-- Si pulsas la tecla (o el boton) con el modulo apagado, se enciende solo.
+local function ensureEnabled()
+    if S.GrabPlayer and #conns > 0 then return end
+    S.GrabPlayer = true
+    start()
+    local b = UI.moduleButtons and UI.moduleButtons["Grab Player"]
+    if b and b.SetActive and b.IsActive and not b.IsActive() then pcall(b.SetActive, true) end
+    saveConfig()
+end
+
 local function grabOrRelease()
+    ensureEnabled()
     if held then
         release("Released " .. held.DisplayName)
         return
@@ -176,21 +190,30 @@ local function grabOrRelease()
     carryStep()
 end
 
-local function stop()
+local function disconnectLoops()
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     table.clear(conns)
+end
+
+local function stop()
+    disconnectLoops()
     if held then release() end
 end
 
-local function start()
-    stop()
-    table.insert(conns, UserInputService.InputBegan:Connect(function(input, processed)
-        if processed or State.isBindingKey or UserInputService:GetFocusedTextBox() then return end
+local function listenKey()
+    if keyConn then pcall(function() keyConn:Disconnect() end) end
+    keyConn = UserInputService.InputBegan:Connect(function(input)
+        if State.isBindingKey or UserInputService:GetFocusedTextBox() then return end
+        if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
         local key = S.GrabPlayerKey
         if key and key ~= Enum.KeyCode.Unknown and input.KeyCode == key then
             grabOrRelease()
         end
-    end))
+    end)
+end
+
+start = function()
+    disconnectLoops()
     -- Se recoloca en tres momentos del frame para que el jugador no "tiemble" mientras vuelas.
     table.insert(conns, RunService.Stepped:Connect(carryStep))
     table.insert(conns, RunService.Heartbeat:Connect(carryStep))
@@ -206,6 +229,7 @@ end
 Utils.registerCleanup("GrabPlayer", function()
     S.GrabPlayer = false
     stop()
+    if keyConn then pcall(function() keyConn:Disconnect() end); keyConn = nil end
 end)
 
 registerModule("Combat", "Grab Player", 20, 50, true, S.GrabPlayer, function(v)
@@ -218,7 +242,7 @@ end, function(drawer)
         saveConfig()
     end)
     addButtonOption(drawer, "Grab / Release (button)", function()
-        if S.GrabPlayer then grabOrRelease() else notify("Enable Grab Player first", RED) end
+        grabOrRelease()
     end)
     addDropdownOption(drawer, "Target", TARGETS, table.find(TARGETS, S.GrabPlayerTarget or "Crosshair") or 1, function(_, opt)
         S.GrabPlayerTarget = opt
@@ -240,4 +264,5 @@ end, function(drawer)
     addInfoRowOption(drawer, "Visible to others", "Only with ownership")
 end, false)
 
+listenKey()
 if S.GrabPlayer then start() end

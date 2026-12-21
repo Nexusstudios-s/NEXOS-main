@@ -3332,9 +3332,13 @@ local visRaycastParams = RaycastParams.new()
 visRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
 visRaycastParams.IgnoreWater = true
 
--- Wall check. Arreglos respecto a la version anterior:
---  * usa SIEMPRE workspace.CurrentCamera (Services.Camera puede ser una camara vieja tras respawn,
---    y el rayo salia desde un punto equivocado);
+-- Info para el overlay de depuracion del aimbot (que bloqueo el ultimo objetivo oculto).
+Utils.visDebug = { by = nil, at = 0 }
+
+-- Wall check. Arreglos respecto a versiones anteriores:
+--  * usa SIEMPRE workspace.CurrentCamera (Services.Camera puede ser una camara vieja tras respawn);
+--  * el rayo se lanza con el grupo de colision de TU personaje y tambien con "Default": las paredes
+--    que estan en otro grupo de colision eran ignoradas por el rayo y el check nunca bloqueaba;
 --  * ignora lo que no tapa la vista (partes casi invisibles, accesorios, otros personajes);
 --  * prueba varios puntos del objetivo, asi que cuenta como visible si se ve parte de el.
 local function isSeeThrough(hit)
@@ -3348,37 +3352,52 @@ end
 
 Utils.isPartVisible = function(part, char)
     if not part or not part.Parent then return false end
-    local ws = Services.Workspace
-    local cam = (ws and ws.CurrentCamera) or Services.Camera
-    if not cam or not ws then return false end
+    local ws = workspace
+    local cam = ws.CurrentCamera or Services.Camera
+    if not cam then return false end
     local origin = cam.CFrame.Position
 
     local baseIgnore = { cam }
-    if Services.LP and Services.LP.Character then table.insert(baseIgnore, Services.LP.Character) end
+    local lpChar = Services.LP and Services.LP.Character
+    if lpChar then table.insert(baseIgnore, lpChar) end
     if char then table.insert(baseIgnore, char) end
 
-    local function seesPoint(point)
-        local ignore = table.clone(baseIgnore)
+    local groups = { "Default" }
+    local myRoot = lpChar and (lpChar:FindFirstChild("HumanoidRootPart") or lpChar:FindFirstChildWhichIsA("BasePart"))
+    if myRoot and myRoot.CollisionGroup ~= "Default" then table.insert(groups, myRoot.CollisionGroup) end
+
+    -- true si NADA opaco se interpone entre la camara y el punto
+    local function clearPath(point)
         local dir = point - origin
         if dir.Magnitude < 0.05 then return true end
-        for _ = 1, 10 do
-            visRaycastParams.FilterDescendantsInstances = ignore
-            local result = ws:Raycast(origin, dir, visRaycastParams)
-            if not result then return true end
-            if not isSeeThrough(result.Instance) then return false end
-            table.insert(ignore, result.Instance)
+        for _, group in ipairs(groups) do
+            local ignore = table.clone(baseIgnore)
+            pcall(function() visRaycastParams.CollisionGroup = group end)
+            local passes = 0
+            while passes < 10 do
+                passes += 1
+                visRaycastParams.FilterDescendantsInstances = ignore
+                local result = ws:Raycast(origin, dir, visRaycastParams)
+                if not result then break end
+                if not isSeeThrough(result.Instance) then
+                    Utils.visDebug.by = result.Instance:GetFullName()
+                    Utils.visDebug.at = os.clock()
+                    return false
+                end
+                table.insert(ignore, result.Instance)
+            end
         end
-        return false
+        return true
     end
 
     local center = part.Position
-    if seesPoint(center) then return true end
-    if part:IsA("BasePart") then
+    local visible = clearPath(center)
+    if not visible and part:IsA("BasePart") then
         local up = part.CFrame.UpVector * (part.Size.Y * 0.4)
-        if seesPoint(center + up) then return true end
-        if seesPoint(center - up) then return true end
+        visible = clearPath(center + up) or clearPath(center - up)
     end
-    return false
+    pcall(function() visRaycastParams.CollisionGroup = "Default" end)
+    return visible
 end
 
 -- Random keeps the same part for a short time per target (it used to re-roll every
