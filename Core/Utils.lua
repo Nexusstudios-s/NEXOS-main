@@ -646,23 +646,115 @@ Utils.applyCustomIdle = function(char)
     end
 end
 
+-- GOD MODE (lado cliente).
+-- Importante: ningun script de cliente puede bloquear el dano que aplica el SERVIDOR; este modo
+-- funciona en juegos donde la vida/dano se calcula en el cliente (caida, LocalScripts, kill-parts
+-- locales, etc.). Capas: bloqueo de vida (HealthChanged + Stepped + Heartbeat), estado Dead y
+-- ragdoll desactivados, ForceField local invisible y BreakJointsOnDeath apagado.
+local godConns = {}
+local godForceField
+local godOrigMaxHealth
+
+local function clearGodConns()
+    for _, c in ipairs(godConns) do pcall(function() c:Disconnect() end) end
+    table.clear(godConns)
+    local S = State.S
+    if S.GodModeConn then pcall(function() S.GodModeConn:Disconnect() end); S.GodModeConn = nil end
+end
+
 Utils.applyGodMode = function(character)
     local S = State.S
-    if not character then return end; local humanoid = character:WaitForChild("Humanoid", 3)
-    if humanoid then
-        humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
-        if S.GodModeConn then S.GodModeConn:Disconnect() end
-        S.GodModeConn = Services.RunService.Heartbeat:Connect(function()
-            if humanoid and humanoid.Parent and humanoid.Health > 0 then humanoid.MaxHealth = math.huge; humanoid.Health = math.huge end
+    if not character then return end
+    local humanoid = character:FindFirstChildOfClass("Humanoid") or character:WaitForChild("Humanoid", 5)
+    if not humanoid then return end
+    clearGodConns()
+    if godForceField then pcall(function() godForceField:Destroy() end); godForceField = nil end
+
+    if not godOrigMaxHealth and humanoid.MaxHealth > 0 and humanoid.MaxHealth < 1e6 then
+        godOrigMaxHealth = humanoid.MaxHealth
+    end
+    local blockRagdoll = S.GodBlockRagdoll ~= false
+    local function setup()
+        pcall(function()
+            humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+            if blockRagdoll then
+                humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+                humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+            end
+            humanoid.BreakJointsOnDeath = false
+            humanoid.MaxHealth = 1e9
         end)
+    end
+    setup()
+
+    local function lock()
+        if not humanoid.Parent then return end
+        if humanoid.MaxHealth < 1e9 then pcall(function() humanoid.MaxHealth = 1e9 end) end
+        if humanoid.Health < humanoid.MaxHealth then pcall(function() humanoid.Health = humanoid.MaxHealth end) end
+    end
+    lock()
+
+    table.insert(godConns, humanoid.HealthChanged:Connect(lock))
+    table.insert(godConns, Services.RunService.Stepped:Connect(lock))
+    local hb = Services.RunService.Heartbeat:Connect(lock)
+    S.GodModeConn = hb
+    table.insert(godConns, humanoid.StateChanged:Connect(function(_, new)
+        if new == Enum.HumanoidStateType.Dead
+            or (blockRagdoll and (new == Enum.HumanoidStateType.FallingDown or new == Enum.HumanoidStateType.Ragdoll)) then
+            setup()
+            pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+            lock()
+        end
+    end))
+
+    if S.GodForceField ~= false then
+        local ok, ff = pcall(function()
+            local f = Instance.new("ForceField")
+            f.Name = "NexOsGodFF"
+            f.Visible = false
+            f.Parent = character
+            return f
+        end)
+        if ok then
+            godForceField = ff
+            table.insert(godConns, character.ChildRemoved:Connect(function(child)
+                if child == godForceField and State.S.GodMode then
+                    task.defer(function()
+                        if character.Parent and State.S.GodMode then
+                            pcall(function() godForceField.Parent = character end)
+                        end
+                    end)
+                end
+            end))
+        end
     end
 end
 
 Utils.disableGodMode = function()
-    local S = State.S
-    if S.GodModeConn then S.GodModeConn:Disconnect(); S.GodModeConn = nil end
-    local char = Services.LP.Character; local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-    if humanoid then humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, true); humanoid.MaxHealth = 100; humanoid.Health = 100 end
+    clearGodConns()
+    if godForceField then pcall(function() godForceField:Destroy() end); godForceField = nil end
+    local char = Services.LP.Character
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    if humanoid then
+        pcall(function()
+            humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
+            humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+            humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+            humanoid.BreakJointsOnDeath = true
+            local restore = godOrigMaxHealth or 100
+            humanoid.MaxHealth = restore
+            humanoid.Health = math.min(humanoid.Health, restore)
+        end)
+    end
+    godOrigMaxHealth = nil
+end
+
+-- Float: BodyVelocity vertical + animacion de flotar (reutiliza el controlador de animaciones de vuelo).
+-- Usa el set "Flight Pack" (cuyas animaciones si cargan), sin salto/caida.
+local function floatAnimSetName()
+    local name = State.S.FlightAnimSet
+    if name == "Flight Pack" or name == "Flight Pack Classic" then return name end
+    return "Flight Pack"
 end
 
 Utils.toggleFloat = function(v)
@@ -673,8 +765,21 @@ Utils.toggleFloat = function(v)
             S.FloatBody = Instance.new("BodyVelocity"); S.FloatBody.Name = "VoidFloatBody"
             S.FloatBody.Velocity = Vector3.new(0, 0, 0); S.FloatBody.MaxForce = Vector3.new(0, math.huge, 0); S.FloatBody.Parent = hrp
         end
+        if not S.FloatAnimConn then
+            S.FloatAnimConn = Services.RunService.Heartbeat:Connect(function()
+                if not S.Float then return end
+                if S.Fly or S.FlyBypass then return end   -- el vuelo maneja su propia animacion
+                if S.FloatAnimation == false then return end
+                local c = Services.LP.Character
+                local h = c and c:FindFirstChildOfClass("Humanoid")
+                if not c or not h then return end
+                pcall(Utils.setFlightAnimationState, c, h, h.MoveDirection.Magnitude > 0.1, false, floatAnimSetName(), true)
+            end)
+        end
     else
         if S.FloatBody then S.FloatBody:Destroy(); S.FloatBody = nil end
+        if S.FloatAnimConn then pcall(function() S.FloatAnimConn:Disconnect() end); S.FloatAnimConn = nil end
+        if not (S.Fly or S.FlyBypass) and Utils.stopFlightAnimation then pcall(Utils.stopFlightAnimation) end
     end
 end
 
@@ -2834,14 +2939,14 @@ local function loadFlightTrackAsync(animator, character, humanoid, assetId)
     end)
 end
 
-function Utils.setFlightAnimationState(character, humanoid, moving, fast)
+function Utils.setFlightAnimationState(character, humanoid, moving, fast, setOverride, noVertical)
     character = character or (Utils.getChar and Utils.getChar())
     humanoid = humanoid or (character and character:FindFirstChildOfClass("Humanoid"))
     if not character or not humanoid or humanoid.Health <= 0 then
         Utils.stopFlightAnimation()
         return
     end
-    local setName = State.S and State.S.FlightAnimSet or "Flight Pack"
+    local setName = setOverride or (State.S and State.S.FlightAnimSet) or "Flight Pack"
     if setName == "Off" then
         if flightAnimationAnimator then Utils.stopFlightAnimation() end
         return
@@ -2890,6 +2995,7 @@ function Utils.setFlightAnimationState(character, humanoid, moving, fast)
     elseif downKey or vy < -14 then vertical = "Down" end
     -- si vas rapido hacia adelante a la vez que subes, manda la animacion de avance
     if vertical and hspeed > 12 then vertical = nil end
+    if noVertical then vertical = nil end   -- Float: no usar salto/caida
     flightVertical = vertical
 
     local slot = flightVertical or (fast and "Fast" or (moving and "Move" or "Idle"))
@@ -3226,26 +3332,53 @@ local visRaycastParams = RaycastParams.new()
 visRaycastParams.FilterType = Enum.RaycastFilterType.Exclude
 visRaycastParams.IgnoreWater = true
 
+-- Wall check. Arreglos respecto a la version anterior:
+--  * usa SIEMPRE workspace.CurrentCamera (Services.Camera puede ser una camara vieja tras respawn,
+--    y el rayo salia desde un punto equivocado);
+--  * ignora lo que no tapa la vista (partes casi invisibles, accesorios, otros personajes);
+--  * prueba varios puntos del objetivo, asi que cuenta como visible si se ve parte de el.
+local function isSeeThrough(hit)
+    if not hit then return true end
+    if hit:IsA("BasePart") and hit.Transparency >= 0.9 then return true end
+    local model = hit:FindFirstAncestorOfClass("Model")
+    if model and model:FindFirstChildOfClass("Humanoid") then return true end   -- otro jugador / NPC
+    if hit:FindFirstAncestorOfClass("Accessory") or hit:FindFirstAncestorOfClass("Tool") then return true end
+    return false
+end
+
 Utils.isPartVisible = function(part, char)
     if not part or not part.Parent then return false end
-    local cam = Services.Camera or (Services.Workspace and Services.Workspace.CurrentCamera)
-    if not cam then return false end
+    local ws = Services.Workspace
+    local cam = (ws and ws.CurrentCamera) or Services.Camera
+    if not cam or not ws then return false end
     local origin = cam.CFrame.Position
-    local destination = part.Position
-    local direction = destination - origin
-    if direction.Magnitude == 0 then return true end
 
-    local filterList = {}
-    if Services.LP and Services.LP.Character then
-        table.insert(filterList, Services.LP.Character)
+    local baseIgnore = { cam }
+    if Services.LP and Services.LP.Character then table.insert(baseIgnore, Services.LP.Character) end
+    if char then table.insert(baseIgnore, char) end
+
+    local function seesPoint(point)
+        local ignore = table.clone(baseIgnore)
+        local dir = point - origin
+        if dir.Magnitude < 0.05 then return true end
+        for _ = 1, 10 do
+            visRaycastParams.FilterDescendantsInstances = ignore
+            local result = ws:Raycast(origin, dir, visRaycastParams)
+            if not result then return true end
+            if not isSeeThrough(result.Instance) then return false end
+            table.insert(ignore, result.Instance)
+        end
+        return false
     end
-    if char then
-        table.insert(filterList, char)
+
+    local center = part.Position
+    if seesPoint(center) then return true end
+    if part:IsA("BasePart") then
+        local up = part.CFrame.UpVector * (part.Size.Y * 0.4)
+        if seesPoint(center + up) then return true end
+        if seesPoint(center - up) then return true end
     end
-    table.insert(filterList, cam)
-    visRaycastParams.FilterDescendantsInstances = filterList
-    local result = Services.Workspace:Raycast(origin, direction, visRaycastParams)
-    return result == nil
+    return false
 end
 
 -- Random keeps the same part for a short time per target (it used to re-roll every

@@ -356,6 +356,7 @@ Cleanup.cleanupAll = function()
     if S.AirWalkPlat then pcall(function() S.AirWalkPlat:Destroy() end) S.AirWalkPlat = nil end
     if S.GhostDummy then pcall(function() S.GhostDummy:Destroy() end) S.GhostDummy = nil end
     if S.FloatBody then pcall(function() S.FloatBody:Destroy() end) S.FloatBody = nil end
+    if S.FloatAnimConn then pcall(function() S.FloatAnimConn:Disconnect() end) S.FloatAnimConn = nil end
     if S.WaterPlat then pcall(function() S.WaterPlat:Destroy() end) S.WaterPlat = nil end
     if State.UI_CirclePart then pcall(function() State.UI_CirclePart:Destroy() end) State.UI_CirclePart = nil end
 
