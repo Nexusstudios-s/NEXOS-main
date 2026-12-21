@@ -154,7 +154,7 @@ State.S = {
     JumpStrengthKey = Enum.KeyCode.Unknown, WalkFlingKey = Enum.KeyCode.Unknown,
     ThemeColor = "Galaxy", ThemeGradientStyle = "Linear Gradient", ThemeGradientAngle = "Horizontal (0°)", CustomThemeHex = "#8D2FC4", GalaxyBgStyle = "Deep Space (Black)", GalaxyCustomBgHex = "#080810", TextAnimationStyle = "Static", HUDWatermark = true, HUDCoords = true, HUDArrayList = true, HUDArrayListTransparent = false, HUDArrayListOutside = true,
     MacroKey = Enum.KeyCode.Unknown, MacroText = "WeAreSkidding On Top!", UIToggleKey = Enum.KeyCode.RightControl,
-    AimbotHoldMode = "Always", AimbotHoldKey = Enum.KeyCode.Unknown, HUDArrayListX = 12, HUDArrayListY = 140, HUDArrayListManualX = false,
+    AimbotHoldMode = "Always", AimbotHoldKey = Enum.KeyCode.Unknown, GrabPlayerKey = Enum.KeyCode.G, GrabPlayerRange = 30, GrabPlayerDist = 4, GrabPlayerTarget = "Crosshair", GrabPlayerMode = "In Front", HUDArrayListX = 12, HUDArrayListY = 140, HUDArrayListManualX = false,
     TriggerbotActive = false, TriggerbotTeamCheck = true, TriggerbotIgnoreFriends = false, TriggerbotDelay = 0.05,
     PanicKey = Enum.KeyCode.End, UserIDGrabKey = Enum.KeyCode.K,
     EulaAccepted = false,

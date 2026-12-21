@@ -687,6 +687,7 @@ local Modules = {
     "Modules/Combat/FlingPlayer",
     "Modules/Combat/FlingAll",
     "Modules/Combat/WalkFling",
+    "Modules/Combat/GrabPlayer",
     "Modules/Combat/AnnoyPlayer",
     "Modules/Combat/AntiKnockback",
 

@@ -6406,6 +6406,7 @@ UI.InitializeUI = function()
     registerBindItem("Movement", "Rewind Toggle Key", S.RewindKey or Enum.KeyCode.Unknown, function(k) S.RewindKey = k; VH.Config.saveConfig() end)
 
     registerBindItem("Combat", "Walk Fling", S.WalkFlingKey or Enum.KeyCode.Unknown, function(k) S.WalkFlingKey = k; VH.Config.saveConfig() end)
+    registerBindItem("Combat", "Grab Player", S.GrabPlayerKey or Enum.KeyCode.G, function(k) S.GrabPlayerKey = k; VH.Config.saveConfig() end)
     registerBindItem("Combat", "Aimbot Hold", S.AimbotHoldKey or Enum.KeyCode.Unknown, function(k) S.AimbotHoldKey = k; VH.Config.saveConfig() end)
     registerBindItem("Combat", "Auto Clicker", S.AutoClickerKey or Enum.KeyCode.Unknown, function(k) S.AutoClickerKey = k; VH.Config.saveConfig() end)
     registerBindItem("Combat", "Tool Kill Aura", S.KillAuraKey or Enum.KeyCode.Unknown, function(k) S.KillAuraKey = k; VH.Config.saveConfig() end)
