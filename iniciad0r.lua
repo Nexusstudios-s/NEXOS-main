@@ -782,7 +782,6 @@ local Modules = {
     "Modules/World/FireCDDetectors",
     "Modules/World/AutoTriggerPrompts",
     "Modules/World/ToolMagnet",
-    "Modules/World/AutoFarm",
     "Modules/World/AutoJumpEdges",
     "Modules/World/AntiFlingSystem",
     "Modules/World/SaveCurrentLocation",
@@ -816,7 +815,7 @@ local Modules = {
     "Modules/Misc/UIPolish",
     "Modules/Misc/CommandBar",
     "Modules/Misc/ServerBrowser",
-    "Modules/Player/PlayerCard"
+    "Modules/Player/PlayerCard", "Modules/Render/Wallhack", "Modules/World/AutoFarm", "Modules/Misc/ChatBridge"
 }
 
 local hasFileSystem = (writefile and readfile and isfile and makefolder and isfolder)
