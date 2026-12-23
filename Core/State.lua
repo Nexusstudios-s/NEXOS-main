@@ -83,7 +83,7 @@ State.S = {
     LineOfSight = false, LineOfSightTeamCheck = false, LineOfSightFriendCheck = false, LineOfSightLength = 30,
     UltraInstinct = false, UltraInstinctRadius = 12, UltraInstinctAntiClip = false, UltraInstinctSolidGround = false, UltraInstinctTeamCheck = false, UltraInstinctCooldown = 0, UltraInstinctOnlyApproaching = false,
     OverheadInfo = false, OverheadTeamCheck = false, OverheadMaxDistance = 300,
-    AimbotActive = false, AimbotTeamCheck = false, AimbotIgnoreFriends = false, AimbotNPCs = true, AimbotFOV = 220, AimbotSmooth = 5, AimbotPart = "Head", AimbotMethod = "Auto", AimbotDebug = false, AimbotPrediction = 0, AimbotSticky = true,
+    AimbotActive = false, AimbotTeamCheck = true, AimbotIgnoreFriends = false, AimbotNPCs = true, AimbotFOV = 220, AimbotSmooth = 5, AimbotPart = "Head", AimbotMethod = "Auto", AimbotDebug = false, AimbotPrediction = 0, AimbotSticky = true,
     AimbotVisibility = false, AimbotShowFOV = false, SilentAim = false, NoRecoil = false,
     AimlockActive = false, AimlockSmooth = 1.5,
     FlingTarget = nil, FlingActive = false, FlingAllActive = false, WalkFling = false, FlingNoclip = true,

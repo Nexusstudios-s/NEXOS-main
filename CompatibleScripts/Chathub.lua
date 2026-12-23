@@ -1769,7 +1769,7 @@ do
     TextBox.BackgroundTransparency = 0.16
     TextBox.TextColor3 = Color3.fromRGB(242, 243, 245)
     TextBox.PlaceholderColor3 = Color3.fromRGB(120, 125, 134)
-    TextBox.PlaceholderText = "Message #global-cross-chat... (Press Enter)"
+    TextBox.PlaceholderText = "Message #global-cross-chat...   (@name mention  |  ;cmd runs a command)"
     TextBox.Font = HubTheme.font
     TextBox.TextSize = 11
     TextBox.TextXAlignment = Enum.TextXAlignment.Left
@@ -3024,7 +3024,7 @@ selectTab = function(tab)
         if fetchChat then fetchChat(true) end
     elseif tab == "global" then
         activeBtn = ChannelGlobalChat
-        TextBox.PlaceholderText = "Message #global-cross-chat... (Press Enter)"
+        TextBox.PlaceholderText = "Message #global-cross-chat...   (@name mention  |  ;cmd runs a command)"
         ChatChannelTitle.Text = "💬 # global-cross-chat"
         ChatChannelDesc.Text = "Cross-game network communication"
         ChatView.Visible = true
@@ -3496,10 +3496,17 @@ refreshChatUI = function(messages, adminPool)
         MsgFrame.Parent = ChatScrolling
         Net.frames[msgKey] = MsgFrame
         added = true
+        if not changed then
+            local targetTrans = MsgFrame.BackgroundTransparency
+            MsgFrame.BackgroundTransparency = 1
+            pcall(function()
+                TweenService:Create(MsgFrame, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = targetTrans }):Play()
+            end)
+        end
         Instance.new("UICorner", MsgFrame).CornerRadius = UDim.new(0, 6)
         local ms = Instance.new("UIStroke", MsgFrame)
-        ms.Color = isMentioned and HubTheme.yellow or Color3.fromRGB(30, 32, 44)
-        ms.Transparency = isMentioned and 0.35 or 0.45
+        ms.Color = isMentioned and HubTheme.yellow or (uName == Username and HubTheme.accent or Color3.fromRGB(30, 32, 44))
+        ms.Transparency = isMentioned and 0.35 or (uName == Username and 0.4 or 0.45)
         ms.Thickness = 1
 
         local pad = Instance.new("UIPadding", MsgFrame)
@@ -4083,6 +4090,18 @@ handleSendMessage = function()
     local text = TextBox.Text
     if text and text:match("%S") then
         TextBox.Text = ""
+        -- ";fly", ";ws 50"... ejecuta un comando de la Command Bar en vez de enviarlo al chat global
+        local cmd = text:match("^%s*;(%a.*)$")
+        if cmd then
+            local bar = VH and VH.CommandBar
+            if bar and bar.execute then
+                task.spawn(bar.execute, cmd)
+                showToast("Command: " .. cmd, HubTheme.accent)
+            else
+                showToast("Command Bar is not loaded", HubTheme.red)
+            end
+            return
+        end
         sendChatMessage(text)
     end
 end
@@ -4335,6 +4354,9 @@ local function cleanupSelf(skipGui)
         VH.getCachedNetworkUsers=nil
         if VH.clearNetworkTags then pcall(VH.clearNetworkTags) end
     end
+    _G.ChatHub_Send = nil
+    _G.ChatHub_SetMirror = nil
+    Net.mirrorCb = nil
     _G.ChatHub_Cleanup=nil
     _G.ChatHub_Running = false
     _G.ChatHub_Loaded = false
@@ -4392,6 +4414,53 @@ end
 WindowFrame:GetPropertyChangedSignal("Visible"):Connect(Net.refreshVisibleTab)
 BodyFrame:GetPropertyChangedSignal("Visible"):Connect(Net.refreshVisibleTab)
 ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(Net.refreshVisibleTab)
+
+-- ============================================================================
+-- Puente con el chat de Roblox (usado por Modules/Misc/ChatBridge.lua)
+--   _G.ChatHub_Send(texto)        -> envia al chat global
+--   _G.ChatHub_SetMirror(cb|nil)  -> cb(msg) por cada mensaje global NUEVO (aunque la ventana este cerrada)
+-- ============================================================================
+_G.ChatHub_Send = function(text)
+    if not running or type(text) ~= "string" then return false end
+    local ok = pcall(sendChatMessage, text)
+    return ok
+end
+_G.ChatHub_SetMirror = function(cb)
+    Net.mirrorCb = cb
+end
+Net.spawn(function()
+    local lastId
+    while running do
+        local cb = Net.mirrorCb
+        if cb then
+            local order = lastId and ("&id=gt." .. lastId .. "&order=id.asc") or "&order=id.desc"
+            local batch = Net.call("GET", "executor_chat?select=id,username,message,created_at&job_id=is.null" .. order .. "&limit=20")
+            if type(batch) == "table" then
+                if #batch == 0 then
+                    lastId = lastId or 0
+                elseif not lastId then
+                    for _, m in ipairs(batch) do
+                        local id = tonumber(m.id)
+                        if id and id > (lastId or -1) then lastId = id end
+                    end
+                else
+                    for _, m in ipairs(batch) do
+                        local id = tonumber(m.id)
+                        if id and id > lastId then
+                            lastId = id
+                            if m.username ~= Username and type(m.message) == "string" then
+                                pcall(cb, { username = m.username, message = sanitizeText(m.message), created_at = m.created_at })
+                            end
+                        end
+                    end
+                end
+            end
+        else
+            lastId = nil
+        end
+        task.wait(4)
+    end
+end)
 
 -- No table-wide background refresh. Presence is independent of the visible tab.
 Net.spawn(function()

@@ -8,43 +8,6 @@ Utils.getChar = function() return Services.LP.Character end
 Utils.getHRP = function() local c = Utils.getChar(); return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c.PrimaryPart) end
 Utils.getHum = function() local c = Utils.getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 
--- TEAM CHECK unificado. Antes solo miraba Player.Team: en juegos con equipos por TeamColor, por
--- atributos/valores ("Team", "TeamName"...) o sin Teams, el aimbot disparaba a los aliados (o, con
--- Team nil en ambos, trataba a todos como aliados). Orden: Teams -> TeamColor -> atributo/valor.
-local TEAM_TAG_NAMES = { "Team", "team", "TeamName", "teamName", "TeamID", "TeamId", "teamId", "Faction", "faction", "Squad", "Side" }
-local function readTeamTag(inst)
-    if not inst then return nil end
-    for _, n in ipairs(TEAM_TAG_NAMES) do
-        local ok, v = pcall(function() return inst:GetAttribute(n) end)
-        if ok and v ~= nil then return tostring(v) end
-    end
-    for _, n in ipairs(TEAM_TAG_NAMES) do
-        local c = inst:FindFirstChild(n)
-        if c and c:IsA("ValueBase") then
-            local v = c.Value
-            if typeof(v) == "Instance" then v = v.Name end
-            if v ~= nil then return tostring(v) end
-        end
-    end
-    return nil
-end
-
-Utils.isTeammate = function(p)
-    local lp = Services.LP
-    if not p or not lp or p == lp then return false end
-    -- 1) Teams de Roblox
-    if p.Team ~= nil and lp.Team ~= nil then return p.Team == lp.Team end
-    -- 2) TeamColor (solo si ambos estan en un equipo, es decir, no neutrales)
-    if p.Neutral == false and lp.Neutral == false then
-        return p.TeamColor == lp.TeamColor
-    end
-    -- 3) atributos / valores en el jugador o el personaje
-    local mine = readTeamTag(lp) or readTeamTag(lp.Character)
-    local theirs = readTeamTag(p) or readTeamTag(p.Character)
-    if mine and theirs then return mine == theirs end
-    return false
-end
-
 Utils.restoreCharacterCollisions = function(char)
     char = char or Utils.getChar()
     if not char then return end
@@ -2585,7 +2548,7 @@ Utils.syncRobloxNametagVisibility = function()
         if p ~= Services.LP and p.Character then
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
             if hum then
-                local isTeammate = Utils.isTeammate(p)
+                local isTeammate = Services.LP and Utils.isAlly(p)
                 local teamBlockedOver = hideForOverheads and S.OverheadTeamCheck and isTeammate
                 local teamBlockedNames = hideForNames and S.ESPTeamCheck and isTeammate
                 local shouldHide = hideAllOthers
@@ -2615,7 +2578,7 @@ Utils.createOverhead = function(p)
     local S = State.S
     if not S.OverheadInfo then return end
     if not p or p == Services.LP then return end
-    local isTeammate = Utils.isTeammate(p)
+    local isTeammate = Services.LP and Utils.isAlly(p)
     if S.OverheadTeamCheck and isTeammate then
         Utils.removeOverhead(p)
         return
@@ -3487,6 +3450,81 @@ Utils.getAimbotTargetPart = function(char)
     return head or torso or root
 end
 
+-- ============================================================
+-- Detector de aliados (team check universal)
+-- Soporta: Teams de Roblox, TeamColor, atributos (Team, TeamName, Side...),
+-- ValueObjects (Team/TeamName en el jugador, character o leaderstats).
+-- ============================================================
+local ALLY_KEYS = { "Team", "TeamName", "TeamColor", "TeamId", "team", "teamName", "Side", "Faction", "Squad", "Clan" }
+local allyCache = setmetatable({}, { __mode = "k" })
+
+local EMPTY_TEAM = { [""] = true, none = true, neutral = true, nil_ = true, ["nil"] = true, ["0"] = true, ["false"] = true, spectators = true, spectator = true, lobby = true }
+local function validTeamValue(v)
+    return v ~= nil and not EMPTY_TEAM[string.lower(tostring(v))]
+end
+
+local function readTeamKeys(inst, out)
+    if not inst then return end
+    for _, key in ipairs(ALLY_KEYS) do
+        local okA, attr = pcall(inst.GetAttribute, inst, key)
+        if okA and validTeamValue(attr) then out[#out + 1] = key .. "=" .. tostring(attr) end
+        local child = inst:FindFirstChild(key)
+        if child and child:IsA("ValueBase") then
+            local okV, val = pcall(function() return child.Value end)
+            if okV and validTeamValue(val) then out[#out + 1] = key .. "=" .. tostring(val) end
+        end
+    end
+end
+
+local function teamSignature(player, model)
+    local sig = {}
+    if player then
+        local okT, team = pcall(function() return player.Team end)
+        if okT and team then sig[#sig + 1] = "T=" .. team:GetFullName() end
+        local okN, neutral = pcall(function() return player.Neutral end)
+        if okN and neutral == false then
+            local okC, col = pcall(function() return player.TeamColor end)
+            if okC and col then sig[#sig + 1] = "C=" .. tostring(col) end
+        end
+        readTeamKeys(player, sig)
+        readTeamKeys(player:FindFirstChild("leaderstats"), sig)
+    end
+    local character = model or (player and player.Character)
+    if character then readTeamKeys(character, sig) end
+    return sig
+end
+
+-- true si `player` (o el modelo NPC `model`) es del mismo equipo que nosotros.
+Utils.isAlly = function(player, model)
+    local localPlayer = Services.LP
+    if not localPlayer then return false end
+    if player == localPlayer then return true end
+    local key = player or model
+    if not key then return false end
+
+    local now = os.clock()
+    local cached = allyCache[key]
+    if cached and now - cached.t < 0.4 then return cached.v end
+
+    local ally = false
+    local ok = pcall(function()
+        local mine = teamSignature(localPlayer, nil)
+        local theirs = teamSignature(player, model)
+        local set = {}
+        for _, v in ipairs(mine) do set[v] = true end
+        for _, v in ipairs(theirs) do
+            if set[v] then ally = true break end
+        end
+    end)
+    if not ok then ally = false end
+    allyCache[key] = { t = now, v = ally }
+    return ally
+end
+
+Utils.isEnemy = function(player, model)
+    return not Utils.isAlly(player, model)
+end
+
 -- Cache NPC models briefly: scanning every Workspace descendant on every rendered
 -- frame is expensive in large games. Player characters are added separately.
 local aimbotNpcCache = {}
@@ -3549,7 +3587,7 @@ Utils.getAimbotTarget = function()
         local player = candidate.player
         if character and character.Parent then
             local humanoid = character:FindFirstChildOfClass("Humanoid")
-            local sameTeam = player ~= nil and S.AimbotTeamCheck and Utils.isTeammate(player)
+            local sameTeam = S.AimbotTeamCheck and Utils.isAlly(player, character) or false
             local ignoreFriend = false
             if player and S.AimbotIgnoreFriends then
                 local ok, result = pcall(function()

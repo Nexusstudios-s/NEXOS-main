@@ -22,8 +22,16 @@ if S.AimbotHoldModeV2 ~= true then
     saveConfig()
 end
 
+-- Team check v2: detector universal de aliados (equipos, colores, atributos).
+-- Una sola vez se activa para que el aimbot no apunte a tus aliados por defecto.
+if S.AimbotTeamCheckV2 ~= true then
+    S.AimbotTeamCheck = true
+    S.AimbotTeamCheckV2 = true
+    saveConfig()
+end
+
 registerModule("Combat", "Aimbot", 20, 50, true, S.AimbotActive, function(v) S.AimbotActive = v; notify("Aimbot " .. (v and "Enabled" or "Disabled"), Color3.fromRGB(50, 195, 75)); saveConfig() end, function(drawer)
-    addToggleOption(drawer, "Aimbot Team Check", S.AimbotTeamCheck, function(v) S.AimbotTeamCheck = v; saveConfig() end)
+    addToggleOption(drawer, "Aimbot Team Check (no apunta a aliados)", S.AimbotTeamCheck, function(v) S.AimbotTeamCheck = v; saveConfig() end)
     addToggleOption(drawer, "Aimbot Ignore Friends", S.AimbotIgnoreFriends, function(v) S.AimbotIgnoreFriends = v; saveConfig() end)
     addToggleOption(drawer, "Target NPCs / Bots", S.AimbotNPCs ~= false, function(v) S.AimbotNPCs = v; saveConfig() end)
     addToggleOption(drawer, "Draw FOV Circle", S.AimbotShowFOV, function(v) S.AimbotShowFOV = v; saveConfig() end)

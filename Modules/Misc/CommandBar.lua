@@ -23,7 +23,14 @@ local TeleportService = game:GetService("TeleportService")
 local Workspace = Services.Workspace or game:GetService("Workspace")
 local LP = Services.LP or Players.LocalPlayer
 
-local notify = Utils.notify
+local rawNotify = Utils.notify
+local currentSource = nil -- "chat" cuando el comando viene del chat de Roblox
+local function notify(msg, color)
+    rawNotify(msg, color)
+    if currentSource == "chat" and VH.ChatBridge and VH.ChatBridge.info then
+        pcall(VH.ChatBridge.info, tostring(msg))
+    end
+end
 local registerModule = UI.registerModule
 local addKeybindOption = UI.addKeybindOption
 local addButtonOption = UI.addButtonOption
@@ -218,6 +225,51 @@ addCommand("hop", { desc = "Salta a otro servidor al azar", usage = "hop",
         else notify("Server Browser module is not loaded", RED) end
     end }, "serverhop")
 
+addCommand("g", { desc = "Manda un mensaje al chat global de NexOs", usage = "g <mensaje>",
+    run = function(a)
+        if VH.ChatBridge then VH.ChatBridge.sendGlobal(a)
+        else notify("Chat Bridge module is not loaded", RED) end
+    end }, "global")
+addCommand("say", { desc = "Dice algo en el chat de Roblox", usage = "say <mensaje>",
+    run = function(a)
+        if not VH.ChatBridge then notify("Chat Bridge module is not loaded", RED); return end
+        if not VH.ChatBridge.say(a) then notify("No se pudo enviar al chat de Roblox", RED) end
+    end }, "chat")
+addCommand("gmode", { desc = "Modo global: el chat de Roblox escribe al global", usage = "gmode",
+    run = function()
+        if VH.ChatBridge then VH.ChatBridge.setGlobalMode(not S.ChatBridgeGlobalMode)
+        else notify("Chat Bridge module is not loaded", RED) end
+    end })
+addCommand("mirror", { desc = "Muestra el chat global en el chat de Roblox", usage = "mirror",
+    run = function()
+        if VH.ChatBridge then VH.ChatBridge.setMirror(not S.ChatBridgeMirror)
+        else notify("Chat Bridge module is not loaded", RED) end
+    end })
+addCommand("farm", { desc = "Auto Farm: farm on/off/scan", usage = "farm [on|off|scan]",
+    run = function(a)
+        a = trim(a):lower()
+        if a == "scan" then
+            local f = VH.AutoFarm
+            if not f or not f.scan then notify("Auto Farm module is not loaded", RED); return end
+            notify("Scanning...", GRAY)
+            f.scan(function(npcs, items, prompts)
+                notify(string.format("Farm: %d mobs, %d items, %d prompts", #npcs, #items, #prompts), GREEN)
+            end)
+        elseif a == "on" or a == "off" then
+            setModule("Auto Farm", a)
+        else
+            setModule("Auto Farm", "toggle")
+        end
+    end }, "autofarm")
+addCommand("allies", { desc = "Lista tus aliados detectados (team check)", usage = "allies",
+    run = function()
+        local list = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP and Utils.isAlly and Utils.isAlly(p) then table.insert(list, p.DisplayName) end
+        end
+        notify(#list > 0 and ("Aliados: " .. table.concat(list, ", ")) or "No se detectaron aliados", #list > 0 and GREEN or GRAY)
+    end }, "team")
+
 local function showHelp()
     local names = {}
     for n in pairs(commands) do table.insert(names, n) end
@@ -229,9 +281,10 @@ addCommand("help", { desc = "Lista los comandos", usage = "help", run = showHelp
 -- ============================================================================
 -- Ejecución
 -- ============================================================================
-local function execute(text)
+local function execute(text, source)
+    currentSource = source
     text = trim((tostring(text or ""):gsub("^[;/]+", "")))
-    if text == "" then return end
+    if text == "" then currentSource = nil; return end
     table.insert(history, text)
     if #history > 30 then table.remove(history, 1) end
     historyIdx = #history + 1
@@ -242,6 +295,7 @@ local function execute(text)
     if name then
         local ok, err = pcall(commands[name].run, rest)
         if not ok then notify("Command error: " .. tostring(err), RED) end
+        currentSource = nil
         return
     end
     -- Sin comando: intenta alternar un módulo con el texto completo
@@ -252,11 +306,53 @@ local function execute(text)
     else
         notify("Unknown command: " .. cmd .. "  (type 'help')", RED)
     end
+    currentSource = nil
 end
 
 -- ============================================================================
 -- Sugerencias
 -- ============================================================================
+local function moduleActive(name)
+    local item = UI.moduleButtons and UI.moduleButtons[name]
+    if item and item.IsToggle and item.IsActive then
+        local ok, v = pcall(item.IsActive)
+        return ok and v == true
+    end
+    return nil
+end
+
+-- Coincidencia difusa: prefijo > contiene > letras en orden (subsecuencia)
+local function fuzzyScore(query, name)
+    local q, n = norm(query), norm(name)
+    if q == "" then return 500 end
+    if n == q then return 0 end
+    if n:sub(1, #q) == q then return 10 + #n end
+    local at = n:find(q, 1, true)
+    if at then return 100 + at + #n end
+    local i = 1
+    for c in q:gmatch(".") do
+        i = n:find(c, i, true)
+        if not i then return nil end
+        i = i + 1
+    end
+    return 400 + #n
+end
+
+local function moduleMatches(query, limit, prefixInsert)
+    local scored = {}
+    for _, m in ipairs(moduleNames()) do
+        local sc = fuzzyScore(query, m)
+        if sc then scored[#scored + 1] = { m = m, sc = sc } end
+    end
+    table.sort(scored, function(x, y) if x.sc ~= y.sc then return x.sc < y.sc end return x.m < y.m end)
+    local out = {}
+    for i = 1, math.min(limit, #scored) do
+        local m = scored[i].m
+        out[#out + 1] = { label = m, desc = "module", kind = "MOD", active = moduleActive(m), insert = (prefixInsert or "") .. m }
+    end
+    return out
+end
+
 local function buildSuggestions(text)
     local out = {}
     local t = tostring(text or ""):gsub("^[;/]+", "")
@@ -265,25 +361,18 @@ local function buildSuggestions(text)
         local name = commands[cmd:lower()] and cmd:lower() or aliases[cmd:lower()]
         local def = name and commands[name]
         if def and def.arg == "module" then
-            local q = norm(rest)
-            for _, m in ipairs(moduleNames()) do
-                if q == "" or norm(m):find(q, 1, true) then
-                    table.insert(out, { label = m, desc = "módulo", insert = name .. " " .. m })
-                    if #out >= MAX_SUGGESTIONS then break end
-                end
-            end
-            return out
+            return moduleMatches(rest, MAX_SUGGESTIONS, name .. " ")
         elseif def and def.arg == "player" then
             local q = rest:lower()
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= LP and (q == "" or p.Name:lower():find(q, 1, true) or p.DisplayName:lower():find(q, 1, true)) then
-                    table.insert(out, { label = p.DisplayName, desc = "@" .. p.Name, insert = name .. " " .. p.Name })
+                    table.insert(out, { label = p.DisplayName, desc = "@" .. p.Name, kind = "PLR", insert = name .. " " .. p.Name })
                     if #out >= MAX_SUGGESTIONS then break end
                 end
             end
             return out
         elseif def then
-            table.insert(out, { label = def.usage, desc = def.desc, insert = nil })
+            table.insert(out, { label = def.usage, desc = def.desc, kind = "CMD", insert = nil })
             return out
         end
     end
@@ -294,21 +383,23 @@ local function buildSuggestions(text)
     table.sort(names)
     for _, n in ipairs(names) do
         if q == "" or n:sub(1, #q) == q then
-            table.insert(out, { label = commands[n].usage, desc = commands[n].desc, insert = n .. (((commands[n].arg or commands[n].usage:find("<")) and " ") or "") })
+            table.insert(out, { label = commands[n].usage, desc = commands[n].desc, kind = "CMD", insert = n .. (((commands[n].arg or commands[n].usage:find("<")) and " ") or "") })
         end
         if #out >= MAX_SUGGESTIONS then return out end
     end
     if q ~= "" then
-        local nq = norm(q)
-        for _, m in ipairs(moduleNames()) do
-            if norm(m):find(nq, 1, true) then
-                table.insert(out, { label = m, desc = "módulo", insert = m })
-                if #out >= MAX_SUGGESTIONS then break end
-            end
-        end
+        for _, m in ipairs(moduleMatches(q, MAX_SUGGESTIONS - #out, "")) do table.insert(out, m) end
     end
     return out
 end
+
+local KIND_COLORS = {
+    CMD = Color3.fromRGB(110, 170, 255),
+    MOD = Color3.fromRGB(120, 230, 150),
+    PLR = Color3.fromRGB(255, 190, 90),
+}
+local ROW_H = 30
+local FOOT_H = 22
 
 local function renderSuggestions()
     for i, entry in ipairs(sugRows) do
@@ -318,12 +409,29 @@ local function renderSuggestions()
         if s then
             entry.Label.Text = s.label
             entry.Desc.Text = s.desc or ""
-            row.BackgroundTransparency = (i == selected) and 0.25 or 1
+            local kc = KIND_COLORS[s.kind or "CMD"] or GRAY
+            entry.Chip.Text = s.kind or "CMD"
+            entry.Chip.TextColor3 = kc
+            entry.ChipBg.BackgroundColor3 = kc
+            if s.active ~= nil then
+                entry.Dot.Visible = true
+                entry.Dot.BackgroundColor3 = s.active and GREEN or Color3.fromRGB(90, 92, 105)
+                entry.Desc.Text = s.active and "ON" or "OFF"
+                entry.Desc.TextColor3 = s.active and GREEN or Color3.fromRGB(140, 142, 158)
+            else
+                entry.Dot.Visible = false
+                entry.Desc.TextColor3 = Color3.fromRGB(140, 142, 158)
+            end
+            local sel = (i == selected)
+            row.BackgroundTransparency = sel and 0.7 or 1
             row.BackgroundColor3 = accent()
+            entry.Bar.Visible = sel
+            entry.Bar.BackgroundColor3 = accent()
         end
     end
-    sugFrame.Visible = #suggestions > 0
-    sugFrame.Size = UDim2.new(1, 0, 0, #suggestions * 22 + (#suggestions > 0 and 6 or 0))
+    local n = #suggestions
+    sugFrame.Visible = n > 0
+    sugFrame.Size = UDim2.new(1, 0, 0, n * ROW_H + FOOT_H + 10)
 end
 
 local function refresh()
@@ -379,75 +487,130 @@ local function build()
     frame = Instance.new("Frame")
     frame.Name = "Bar"
     frame.AnchorPoint = Vector2.new(0.5, 0)
-    frame.Position = UDim2.new(0.5, 0, 0.16, 0)
-    frame.Size = UDim2.new(0, 440, 0, 38)
-    frame.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
-    frame.BackgroundTransparency = 0.08
+    frame.Position = UDim2.new(0.5, 0, 0.14, 0)
+    frame.Size = UDim2.new(0, 560, 0, 46)
+    frame.BackgroundColor3 = Color3.fromRGB(14, 15, 22)
+    frame.BackgroundTransparency = 0.06
     frame.BorderSizePixel = 0
     frame.Visible = false
     frame.Parent = gui
-    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 14)
+    local grad = Instance.new("UIGradient")
+    grad.Rotation = 90
+    grad.Color = ColorSequence.new(Color3.fromRGB(30, 31, 44), Color3.fromRGB(12, 13, 19))
+    grad.Parent = frame
     local stroke = Instance.new("UIStroke")
-    stroke.Name = "Accent"; stroke.Thickness = 1.5; stroke.Color = accent(); stroke.Transparency = 0.15
+    stroke.Name = "Accent"; stroke.Thickness = 1.6; stroke.Color = accent(); stroke.Transparency = 0.1
     stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Parent = frame
     scale = Instance.new("UIScale"); scale.Scale = 1; scale.Parent = frame
 
+    local shadow = Instance.new("ImageLabel")
+    shadow.Name = "Shadow"; shadow.BackgroundTransparency = 1
+    shadow.AnchorPoint = Vector2.new(0.5, 0.5); shadow.Position = UDim2.new(0.5, 0, 0.5, 6)
+    shadow.Size = UDim2.new(1, 50, 1, 50); shadow.ZIndex = 0
+    shadow.Image = "rbxassetid://1316045217"; shadow.ImageColor3 = Color3.new(0, 0, 0)
+    shadow.ImageTransparency = 0.45; shadow.ScaleType = Enum.ScaleType.Slice
+    shadow.SliceCenter = Rect.new(10, 10, 118, 118); shadow.Parent = frame
+
+    -- icono redondeado a la izquierda
+    local iconBg = Instance.new("Frame")
+    iconBg.Name = "IconBg"; iconBg.Size = UDim2.new(0, 30, 0, 30); iconBg.Position = UDim2.new(0, 8, 0.5, -15)
+    iconBg.BackgroundColor3 = accent(); iconBg.BackgroundTransparency = 0.7; iconBg.BorderSizePixel = 0; iconBg.Parent = frame
+    Instance.new("UICorner", iconBg).CornerRadius = UDim.new(0, 9)
     local prompt = Instance.new("TextLabel")
     prompt.BackgroundTransparency = 1
-    prompt.Size = UDim2.new(0, 28, 1, 0); prompt.Position = UDim2.new(0, 8, 0, 0)
-    prompt.Font = Enum.Font.GothamBold; prompt.TextSize = 18; prompt.Text = ">"
-    prompt.TextColor3 = accent(); prompt.Name = "Prompt"; prompt.Parent = frame
+    prompt.Size = UDim2.new(1, 0, 1, 0)
+    prompt.Font = Enum.Font.GothamBlack; prompt.TextSize = 16; prompt.Text = ">_"
+    prompt.TextColor3 = accent(); prompt.Name = "Prompt"; prompt.Parent = iconBg
 
     box = Instance.new("TextBox")
     box.Name = "Input"
     box.BackgroundTransparency = 1
-    box.Size = UDim2.new(1, -48, 1, 0); box.Position = UDim2.new(0, 36, 0, 0)
-    box.Font = Enum.Font.GothamMedium; box.TextSize = 15
-    box.TextColor3 = Color3.fromRGB(240, 240, 248)
-    box.PlaceholderText = "Type a command or module…  (help)"
-    box.PlaceholderColor3 = Color3.fromRGB(110, 112, 125)
+    box.Size = UDim2.new(1, -112, 1, 0); box.Position = UDim2.new(0, 48, 0, 0)
+    box.Font = Enum.Font.GothamMedium; box.TextSize = 16
+    box.TextColor3 = Color3.fromRGB(242, 242, 250)
+    box.PlaceholderText = "Comando o modulo...   (help)"
+    box.PlaceholderColor3 = Color3.fromRGB(110, 112, 128)
     box.TextXAlignment = Enum.TextXAlignment.Left
     box.ClearTextOnFocus = false
     box.Text = ""
     box.Parent = frame
 
+    local esc = Instance.new("TextLabel")
+    esc.Name = "EscHint"; esc.BackgroundColor3 = Color3.fromRGB(40, 42, 56); esc.BackgroundTransparency = 0.2
+    esc.Size = UDim2.new(0, 36, 0, 20); esc.Position = UDim2.new(1, -46, 0.5, -10)
+    esc.Font = Enum.Font.GothamBold; esc.TextSize = 10; esc.Text = "ESC"
+    esc.TextColor3 = Color3.fromRGB(150, 152, 170); esc.BorderSizePixel = 0; esc.Parent = frame
+    Instance.new("UICorner", esc).CornerRadius = UDim.new(0, 6)
+
     sugFrame = Instance.new("Frame")
     sugFrame.Name = "Suggestions"
-    sugFrame.Position = UDim2.new(0, 0, 1, 6)
+    sugFrame.Position = UDim2.new(0, 0, 1, 8)
     sugFrame.Size = UDim2.new(1, 0, 0, 0)
-    sugFrame.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
-    sugFrame.BackgroundTransparency = 0.08
+    sugFrame.BackgroundColor3 = Color3.fromRGB(14, 15, 22)
+    sugFrame.BackgroundTransparency = 0.06
     sugFrame.BorderSizePixel = 0
     sugFrame.Visible = false
     sugFrame.Parent = frame
-    Instance.new("UICorner", sugFrame).CornerRadius = UDim.new(0, 10)
-    local sStroke = Instance.new("UIStroke"); sStroke.Thickness = 1; sStroke.Color = Color3.fromRGB(70, 72, 90)
-    sStroke.Transparency = 0.3; sStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; sStroke.Parent = sugFrame
-    local pad = Instance.new("UIPadding"); pad.PaddingTop = UDim.new(0, 3); pad.PaddingBottom = UDim.new(0, 3)
-    pad.PaddingLeft = UDim.new(0, 4); pad.PaddingRight = UDim.new(0, 4); pad.Parent = sugFrame
+    Instance.new("UICorner", sugFrame).CornerRadius = UDim.new(0, 14)
+    local sGrad = Instance.new("UIGradient"); sGrad.Rotation = 90
+    sGrad.Color = ColorSequence.new(Color3.fromRGB(26, 27, 38), Color3.fromRGB(12, 13, 19)); sGrad.Parent = sugFrame
+    local sStroke = Instance.new("UIStroke"); sStroke.Thickness = 1; sStroke.Color = Color3.fromRGB(70, 72, 92)
+    sStroke.Transparency = 0.35; sStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; sStroke.Parent = sugFrame
+    local pad = Instance.new("UIPadding"); pad.PaddingTop = UDim.new(0, 5); pad.PaddingBottom = UDim.new(0, 5)
+    pad.PaddingLeft = UDim.new(0, 5); pad.PaddingRight = UDim.new(0, 5); pad.Parent = sugFrame
     local lay = Instance.new("UIListLayout"); lay.SortOrder = Enum.SortOrder.LayoutOrder; lay.Parent = sugFrame
 
     for i = 1, MAX_SUGGESTIONS do
         local row = Instance.new("TextButton")
         row.Name = "Row" .. i; row.LayoutOrder = i
-        row.Size = UDim2.new(1, 0, 0, 22)
+        row.Size = UDim2.new(1, 0, 0, ROW_H)
         row.BackgroundTransparency = 1; row.BorderSizePixel = 0; row.AutoButtonColor = false
         row.Text = ""; row.Visible = false; row.Parent = sugFrame
-        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 8)
+
+        local bar = Instance.new("Frame")
+        bar.Name = "SelBar"; bar.Size = UDim2.new(0, 3, 0, 16); bar.Position = UDim2.new(0, 2, 0.5, -8)
+        bar.BackgroundColor3 = accent(); bar.BorderSizePixel = 0; bar.Visible = false; bar.Parent = row
+        Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+
+        local chipBg = Instance.new("Frame")
+        chipBg.Name = "ChipBg"; chipBg.Size = UDim2.new(0, 34, 0, 16); chipBg.Position = UDim2.new(0, 10, 0.5, -8)
+        chipBg.BackgroundTransparency = 0.82; chipBg.BorderSizePixel = 0; chipBg.Parent = row
+        Instance.new("UICorner", chipBg).CornerRadius = UDim.new(0, 5)
+        local chip = Instance.new("TextLabel")
+        chip.Name = "Chip"; chip.BackgroundTransparency = 1; chip.Size = UDim2.new(1, 0, 1, 0)
+        chip.Font = Enum.Font.GothamBold; chip.TextSize = 9; chip.Text = "CMD"; chip.Parent = chipBg
+
+        local dot = Instance.new("Frame")
+        dot.Name = "Dot"; dot.Size = UDim2.new(0, 7, 0, 7); dot.Position = UDim2.new(0, 52, 0.5, -3)
+        dot.BorderSizePixel = 0; dot.Visible = false; dot.Parent = row
+        Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
         local lbl = Instance.new("TextLabel")
-        lbl.Name = "Label"; lbl.BackgroundTransparency = 1; lbl.Size = UDim2.new(0.55, 0, 1, 0); lbl.Position = UDim2.new(0, 8, 0, 0)
-        lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 12; lbl.TextXAlignment = Enum.TextXAlignment.Left
-        lbl.TextTruncate = Enum.TextTruncate.AtEnd; lbl.TextColor3 = Color3.fromRGB(235, 236, 245); lbl.Parent = row
+        lbl.Name = "Label"; lbl.BackgroundTransparency = 1; lbl.Size = UDim2.new(0.55, -50, 1, 0); lbl.Position = UDim2.new(0, 64, 0, 0)
+        lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 13; lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.TextTruncate = Enum.TextTruncate.AtEnd; lbl.TextColor3 = Color3.fromRGB(238, 239, 248); lbl.Parent = row
         local desc = Instance.new("TextLabel")
-        desc.Name = "Desc"; desc.BackgroundTransparency = 1; desc.Size = UDim2.new(0.45, -12, 1, 0); desc.Position = UDim2.new(0.55, 0, 0, 0)
+        desc.Name = "Desc"; desc.BackgroundTransparency = 1; desc.Size = UDim2.new(0.45, -14, 1, 0); desc.Position = UDim2.new(0.55, 0, 0, 0)
         desc.Font = Enum.Font.Gotham; desc.TextSize = 11; desc.TextXAlignment = Enum.TextXAlignment.Right
         desc.TextTruncate = Enum.TextTruncate.AtEnd; desc.TextColor3 = Color3.fromRGB(140, 142, 158); desc.Parent = row
         row.Activated:Connect(function()
             applySuggestion(suggestions[i])
             box:CaptureFocus()
         end)
-        sugRows[i] = { Row = row, Label = lbl, Desc = desc }
+        row.MouseMoved:Connect(function()
+            if selected ~= i then selected = i; renderSuggestions() end
+        end)
+        sugRows[i] = { Row = row, Label = lbl, Desc = desc, Chip = chip, ChipBg = chipBg, Dot = dot, Bar = bar }
     end
+
+    local foot = Instance.new("TextLabel")
+    foot.Name = "Footer"; foot.LayoutOrder = 100; foot.BackgroundTransparency = 1
+    foot.Size = UDim2.new(1, 0, 0, FOOT_H); foot.Font = Enum.Font.Gotham; foot.TextSize = 10
+    foot.TextColor3 = Color3.fromRGB(110, 112, 130)
+    foot.Text = "Tab autocompletar    Up/Down elegir    Enter ejecutar    Esc cerrar    chat de Roblox: ;comando"
+    foot.Parent = sugFrame
 
     box:GetPropertyChangedSignal("Text"):Connect(function()
         if box.Text:find("\t", 1, true) then box.Text = box.Text:gsub("\t", "") return end
@@ -458,7 +621,7 @@ local function build()
         local text = box.Text
         local picked = (selected > 0) and suggestions[selected] or nil
         if enter and picked and picked.insert and trim(picked.insert) ~= trim(text) then
-            -- Enter con una sugerencia elegida con flechas: ejecútala
+            -- Enter con una sugerencia elegida con flechas: ejecutala
             text = picked.insert
         end
         closeBar()
@@ -474,7 +637,8 @@ local function openBar()
     isOpen = true
     local c = accent()
     frame.Accent.Color = c
-    frame.Prompt.TextColor3 = c
+    frame.IconBg.BackgroundColor3 = c
+    frame.IconBg.Prompt.TextColor3 = c
     frame.Visible = true
     if S.UIAnimations ~= false then
         scale.Scale = 0.94
