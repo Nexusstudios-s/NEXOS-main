@@ -243,7 +243,7 @@ end
 
 local function isTargetValid(p)
     if not p or p.Parent ~= Players then return false end
-    if S.AutoplayTeamCheck and p.Team == LP.Team then return false end
+    if S.AutoplayTeamCheck and VH.Utils.isTeammate(p) then return false end
     if S.AutoplayFriendCheck and checkFriendship(p.UserId) then return false end
     local char = p.Character
     local hrp = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char.PrimaryPart)
@@ -326,7 +326,7 @@ local function getBestTarget()
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p == LP or p == currentLockTarget then continue end
-        if S.AutoplayTeamCheck and p.Team == LP.Team then continue end
+        if S.AutoplayTeamCheck and VH.Utils.isTeammate(p) then continue end
         if S.AutoplayFriendCheck and checkFriendship(p.UserId) then continue end
 
         local char = p.Character

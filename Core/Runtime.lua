@@ -594,7 +594,7 @@ local function updateESPAndAimbot(dt)
                 if hum and hum.Health > 0 and char then
                     local p = Players:GetPlayerFromCharacter(char)
                     if p and p ~= LP then
-                        if (not S.TriggerbotTeamCheck or p.Team ~= LP.Team) and (not S.TriggerbotIgnoreFriends or not checkFriendship(p.UserId)) then
+                        if (not S.TriggerbotTeamCheck or not Utils.isTeammate(p)) and (not S.TriggerbotIgnoreFriends or not checkFriendship(p.UserId)) then
                             local now = tick()
                             if not lastTriggerFire or (now - lastTriggerFire) >= (S.TriggerbotDelay or 0.05) then
                                 lastTriggerFire = now
@@ -656,16 +656,38 @@ local function updateESPAndAimbot(dt)
     end
 
     if S.Chams and State.chamsByPlayer then
+        -- CHAMS / WALLHACK. Arreglos: el Highlight ahora vive en CoreGui/gethui con Adornee=personaje
+        -- (antes colgaba del personaje y muchos juegos lo borran o lo ocultan), se reafirman sus
+        -- propiedades cada frame (AlwaysOnTop = se ve a traves de paredes) y, al pasar el limite de
+        -- ~31 Highlights de Roblox, se usan BoxHandleAdornment AlwaysOnTop como respaldo.
         State.chamsActive = true
+        State.chamsChar = State.chamsChar or {}
+        local chamsParent = VH.getChamsParent()
+        local transparency = (tonumber(S.ChamsFillTransparency) or 50) / 100
+        local hlCount = 0
+        for _, o in pairs(State.chamsByPlayer) do
+            if o and o:IsA("Highlight") then hlCount = hlCount + 1 end
+        end
         for _, p in ipairs(activePlayers) do
             local char = p.Character
-            local hl = State.chamsByPlayer[p]
-            if hl and (not char or hl.Parent ~= char) then
+            local obj = State.chamsByPlayer[p]
+            if obj and (not char or not obj.Parent or State.chamsChar[p] ~= char) then
+                if obj:IsA("Highlight") then hlCount = hlCount - 1 end
                 VH.releaseChams(p)
-                hl = nil
+                State.chamsChar[p] = nil
+                obj = nil
             end
-            if p ~= LP and char then
-                local color = p.Team and p.Team.TeamColor.Color or Color3.fromRGB(218, 38, 38)
+            local skip = (p == LP) or (not char) or (S.ChamsTeamCheck and Utils.isTeammate(p))
+            if skip then
+                if obj then
+                    if obj:IsA("Highlight") then hlCount = hlCount - 1 end
+                    VH.releaseChams(p)
+                    State.chamsChar[p] = nil
+                end
+            else
+                local color = Color3.fromRGB(218, 38, 38)
+                if p.Team then color = p.Team.TeamColor.Color
+                elseif p.Neutral == false then color = p.TeamColor.Color end
                 local opt = S.ChamsColor
                 if opt == "Red" then color = Color3.fromRGB(218, 38, 38)
                 elseif opt == "Green" then color = Color3.fromRGB(38, 218, 38)
@@ -674,15 +696,58 @@ local function updateESPAndAimbot(dt)
                 elseif opt == "Cyan" then color = Color3.fromRGB(38, 218, 218)
                 elseif opt == "White" then color = Color3.fromRGB(255, 255, 255)
                 end
-                if not hl then
-                    hl = Instance.new("Highlight")
-                    hl.Name = "VoidChams"
-                    hl.FillTransparency = 0.5
-                    hl.OutlineColor = Color3.new(1, 1, 1)
-                    hl.Parent = char
-                    State.chamsByPlayer[p] = hl
+                if not obj then
+                    if hlCount < 28 then
+                        local ok, h = pcall(function()
+                            local hl = Instance.new("Highlight")
+                            hl.Name = "VoidChams"
+                            hl.Adornee = char
+                            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                            hl.FillColor = color
+                            hl.FillTransparency = transparency
+                            hl.OutlineColor = Color3.new(1, 1, 1)
+                            hl.OutlineTransparency = 0
+                            hl.Enabled = true
+                            hl.Parent = chamsParent
+                            return hl
+                        end)
+                        if ok and h then obj = h; hlCount = hlCount + 1 end
+                    end
+                    if not obj then
+                        local folder = Instance.new("Folder")
+                        folder.Name = "VoidChamsBoxes"
+                        for _, part in ipairs(char:GetDescendants()) do
+                            if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+                                local box = Instance.new("BoxHandleAdornment")
+                                box.Name = "c"
+                                box.Adornee = part
+                                box.AlwaysOnTop = true
+                                box.ZIndex = 5
+                                box.Size = part.Size
+                                box.Transparency = transparency
+                                box.Color3 = color
+                                box.Parent = folder
+                            end
+                        end
+                        folder.Parent = chamsParent
+                        obj = folder
+                    end
+                    State.chamsByPlayer[p] = obj
+                    State.chamsChar[p] = char
                 end
-                if hl.FillColor ~= color then hl.FillColor = color end
+                if obj:IsA("Highlight") then
+                    if obj.Adornee ~= char then obj.Adornee = char end
+                    if obj.DepthMode ~= Enum.HighlightDepthMode.AlwaysOnTop then obj.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop end
+                    if obj.Enabled ~= true then obj.Enabled = true end
+                    if obj.FillColor ~= color then obj.FillColor = color end
+                    if obj.FillTransparency ~= transparency then obj.FillTransparency = transparency end
+                    if obj.Parent ~= chamsParent then obj.Parent = chamsParent end
+                else
+                    for _, box in ipairs(obj:GetChildren()) do
+                        if box.Color3 ~= color then box.Color3 = color end
+                        if box.Transparency ~= transparency then box.Transparency = transparency end
+                    end
+                end
             end
         end
     elseif State.chamsActive then
@@ -708,7 +773,7 @@ local function updateESPAndAimbot(dt)
                 local head = inWs and char:FindFirstChild("Head")
                 local valid = inWs and hrp and hum and head and hrp:IsDescendantOf(Workspace) and head:IsDescendantOf(char) and hum:IsDescendantOf(char) and hum.Health > 0 and (hum:GetState() ~= Enum.HumanoidStateType.Dead)
                 if valid then
-                    local isTeammate = localPlayer and p.Team and localPlayer.Team and p.Team == localPlayer.Team
+                    local isTeammate = Utils.isTeammate(p)
                     local isFriend = checkFriendship(p.UserId)
 
                     local espAllowed = true

@@ -312,6 +312,7 @@ local Modules = {
     "Modules/World/FireCDDetectors",
     "Modules/World/AutoTriggerPrompts",
     "Modules/World/ToolMagnet",
+    "Modules/World/AutoFarm",
     "Modules/World/AutoJumpEdges",
     "Modules/World/AntiFlingSystem",
     "Modules/World/SaveCurrentLocation",

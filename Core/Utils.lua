@@ -8,6 +8,43 @@ Utils.getChar = function() return Services.LP.Character end
 Utils.getHRP = function() local c = Utils.getChar(); return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c.PrimaryPart) end
 Utils.getHum = function() local c = Utils.getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 
+-- TEAM CHECK unificado. Antes solo miraba Player.Team: en juegos con equipos por TeamColor, por
+-- atributos/valores ("Team", "TeamName"...) o sin Teams, el aimbot disparaba a los aliados (o, con
+-- Team nil en ambos, trataba a todos como aliados). Orden: Teams -> TeamColor -> atributo/valor.
+local TEAM_TAG_NAMES = { "Team", "team", "TeamName", "teamName", "TeamID", "TeamId", "teamId", "Faction", "faction", "Squad", "Side" }
+local function readTeamTag(inst)
+    if not inst then return nil end
+    for _, n in ipairs(TEAM_TAG_NAMES) do
+        local ok, v = pcall(function() return inst:GetAttribute(n) end)
+        if ok and v ~= nil then return tostring(v) end
+    end
+    for _, n in ipairs(TEAM_TAG_NAMES) do
+        local c = inst:FindFirstChild(n)
+        if c and c:IsA("ValueBase") then
+            local v = c.Value
+            if typeof(v) == "Instance" then v = v.Name end
+            if v ~= nil then return tostring(v) end
+        end
+    end
+    return nil
+end
+
+Utils.isTeammate = function(p)
+    local lp = Services.LP
+    if not p or not lp or p == lp then return false end
+    -- 1) Teams de Roblox
+    if p.Team ~= nil and lp.Team ~= nil then return p.Team == lp.Team end
+    -- 2) TeamColor (solo si ambos estan en un equipo, es decir, no neutrales)
+    if p.Neutral == false and lp.Neutral == false then
+        return p.TeamColor == lp.TeamColor
+    end
+    -- 3) atributos / valores en el jugador o el personaje
+    local mine = readTeamTag(lp) or readTeamTag(lp.Character)
+    local theirs = readTeamTag(p) or readTeamTag(p.Character)
+    if mine and theirs then return mine == theirs end
+    return false
+end
+
 Utils.restoreCharacterCollisions = function(char)
     char = char or Utils.getChar()
     if not char then return end
@@ -2548,7 +2585,7 @@ Utils.syncRobloxNametagVisibility = function()
         if p ~= Services.LP and p.Character then
             local hum = p.Character:FindFirstChildOfClass("Humanoid")
             if hum then
-                local isTeammate = Services.LP and p.Team and Services.LP.Team and p.Team == Services.LP.Team
+                local isTeammate = Utils.isTeammate(p)
                 local teamBlockedOver = hideForOverheads and S.OverheadTeamCheck and isTeammate
                 local teamBlockedNames = hideForNames and S.ESPTeamCheck and isTeammate
                 local shouldHide = hideAllOthers
@@ -2578,7 +2615,7 @@ Utils.createOverhead = function(p)
     local S = State.S
     if not S.OverheadInfo then return end
     if not p or p == Services.LP then return end
-    local isTeammate = Services.LP and p.Team and Services.LP.Team and p.Team == Services.LP.Team
+    local isTeammate = Utils.isTeammate(p)
     if S.OverheadTeamCheck and isTeammate then
         Utils.removeOverhead(p)
         return
@@ -3512,9 +3549,7 @@ Utils.getAimbotTarget = function()
         local player = candidate.player
         if character and character.Parent then
             local humanoid = character:FindFirstChildOfClass("Humanoid")
-            local sameTeam = player and S.AimbotTeamCheck
-                and localPlayer.Team ~= nil and player.Team ~= nil
-                and player.Team == localPlayer.Team
+            local sameTeam = player ~= nil and S.AimbotTeamCheck and Utils.isTeammate(player)
             local ignoreFriend = false
             if player and S.AimbotIgnoreFriends then
                 local ok, result = pcall(function()

@@ -383,7 +383,7 @@ local function onRenderStep()
         local origHum = data.OrigHumanoid
         local clnModel = data.CloneModel
 
-        local isTeammate = skipTeammates and (myTeam and player.Team and myTeam == player.Team)
+        local isTeammate = skipTeammates and VH.Utils.isTeammate(player)
 
         if not isTeammate
             and player:IsDescendantOf(Players)

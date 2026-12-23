@@ -162,7 +162,7 @@ local function startUltraInstinct()
 
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= LP and p.Character then
-                    if S.UltraInstinctTeamCheck and p.Team == LP.Team then
+                    if S.UltraInstinctTeamCheck and VH.Utils.isTeammate(p) then
                         continue
                     end
 
