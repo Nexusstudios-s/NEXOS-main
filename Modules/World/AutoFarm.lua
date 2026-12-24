@@ -1,11 +1,13 @@
--- NexOs Auto Farm
--- Detecta por si solo lo que se puede farmear en el juego y lo farmea:
---   * Mobs / NPCs  : te teletransporta detras del mob (o lo TRAE hacia ti si tienes ownership)
---                    y ataca con la herramienta equipada.
---   * Collectables : monedas, gemas, orbes, drops... (por nombre o por TouchInterest) -> tp + touch.
---   * Prompts      : cofres, recolectables, "Collect/Open/Pick up" -> tp + fireproximityprompt.
---   * Auto (detect): usa lo que haya, prioriza items/prompts cercanos y luego mobs.
--- Boton "Scan" para ver que hay en el juego. Volver a la posicion inicial al apagar.
+-- NexOs Auto Farm v2
+-- Detecta lo farmeable del juego y lo farmea solo:
+--   * Coleccionables (monedas, gemas, orbes, drops...):
+--       - IMANTAR: trae hacia ti todo lo que tenga fisica (Network Owner) y dispara el Touch desde lejos.
+--       - IR: lo que esta anclado / no es tuyo -> te teletransporta (instantaneo o suave), ESPERA un momento
+--         a que el juego te registre en el sitio y entonces lo recoge.
+--   * Mobs / NPCs: tp junto al mob o lo trae, ataca con tu herramienta; opcion de imantar a TODOS los mobs.
+--   * Prompts / Cofres: tp, espera, dispara el prompt (respeta HoldDuration si no es instantaneo).
+--   * Auto: items y prompts primero, luego mobs.
+-- Extras: anti-AFK, pausa por vida baja, filtros por nombre, volver al inicio al apagar, scan.
 local VH = _G.VoidHub
 local Services = VH.Services
 local State = VH.State
@@ -25,12 +27,16 @@ local addDropdownOption = UI.addDropdownOption
 local addTextboxOption = UI.addTextboxOption
 local addButtonOption = UI.addButtonOption
 local addInfoRowOption = UI.addInfoRowOption
+local addSectionHeader = UI.addSectionHeader
 local saveConfig = VH.Config.saveConfig
 local notify = Utils.notify
 
 local MODES = { "Auto (detect)", "Mobs / NPCs", "Collectables", "Prompts / Chests" }
-local APPROACH = { "Teleport to target", "Bring target to me" }
+local COLLECT = { "Hibrido (traer + ir)", "Traer a mi", "Ir al objeto" }
+local MOVE = { "Instantaneo", "Suave" }
 local STYLES = { "Behind", "Above", "Below", "Front" }
+local MOBSORT = { "Nearest", "Lowest HP", "Highest HP" }
+local MOBAPP = { "Teleport to target", "Bring target to me" }
 
 local ITEM_KEYWORDS = {
     "coin", "gem", "cash", "money", "orb", "drop", "pickup", "pick_up", "collect", "crystal", "star", "candy",
@@ -42,50 +48,48 @@ local PROMPT_KEYWORDS = {
     "coin", "gem", "treasure", "crate", "egg", "fruit", "plant", "dig",
 }
 
--- Defaults
 local function default(key, value) if S[key] == nil then S[key] = value end end
 default("AutoFarmMode", MODES[1])
-default("AutoFarmApproach", APPROACH[1])
+default("AutoFarmCollect", COLLECT[1])
+default("AutoFarmMove", MOVE[1])
+default("AutoFarmSpeed", 120)
+default("AutoFarmMobApproach", MOBAPP[1])
+default("AutoFarmMobSort", MOBSORT[1])
 default("AutoFarmStyle", "Behind")
 default("AutoFarmDistance", 4)
 default("AutoFarmRange", 400)
+default("AutoFarmMagnetRange", 150)
 default("AutoFarmFilter", "")
 default("AutoFarmTool", "")
 default("AutoFarmAttackRate", 0.12)
-default("AutoFarmDelay", 0.25)
+default("AutoFarmArriveWait", 0.3)   -- espera tras llegar, antes de recoger
+default("AutoFarmDelay", 0.25)       -- tiempo que se queda recogiendo
+default("AutoFarmRevisit", 4)
 default("AutoFarmTimeout", 10)
 default("AutoFarmMinHP", 0)
+default("AutoFarmTouchAfar", true)
+default("AutoFarmMobMagnet", false)
 default("AutoFarmNoclip", true)
 default("AutoFarmReturn", true)
 default("AutoFarmTouch", true)
 default("AutoFarmClick", false)
 default("AutoFarmAimCamera", false)
 default("AutoFarmInstantPrompt", true)
+default("AutoFarmAntiAFK", true)
 
 local farm = {
-    running = false,
-    beat = nil,
-    stepped = nil,
-    home = nil,
-    target = nil,           -- { kind, key, inst, part, model, hum, root }
-    targetSince = 0,
-    blacklist = {},         -- [key] = expira
+    running = false, beat = nil, stepped = nil, idled = nil,
+    home = nil, target = nil, arrivedAt = nil, targetSince = 0,
+    blacklist = {}, touchedAt = setmetatable({}, { __mode = "k" }),
     npcs = {}, items = {}, prompts = {},
-    scanning = false,
-    lastScan = 0,
-    lastAttack = 0,
-    lastSim = 0,
-    lastStatus = 0,
-    kills = 0,
-    collected = 0,
-    scanLabel = nil,
-    statusRow = nil,
-    filterBox = nil,
-    lowHpWarned = false,
+    scanning = false, lastScan = 0, lastAttack = 0, lastSim = 0,
+    kills = 0, collected = 0,
+    statusRow = nil, filterBox = nil, lowHpWarned = false,
 }
 VH.AutoFarm = farm
 
 local scanWorld
+
 local function parseList(text)
     local out = {}
     for piece in string.gmatch(string.lower(tostring(text or "")), "[^,]+") do
@@ -118,14 +122,24 @@ local function owned(part)
     return ok and res == true
 end
 
+local function canPull(part)
+    return part and part.Parent and not part.Anchored and owned(part)
+end
+
 local function boostSimulation()
     local lp = Services.LP
     pcall(function() if sethiddenproperty then sethiddenproperty(lp, "SimulationRadius", 1e9) end end)
     pcall(function() lp.MaximumSimulationRadius = 1e9 end)
 end
 
+local function setStatus(text)
+    if farm.statusRow and farm.statusRow.Label and farm.statusRow.Label.Parent then
+        farm.statusRow:SetValue(text)
+    end
+end
+
 ----------------------------------------------------------------------
--- Escaneo del mundo
+-- Escaneo
 ----------------------------------------------------------------------
 scanWorld = function(done)
     if farm.scanning then return end
@@ -170,9 +184,8 @@ scanWorld = function(done)
                     end
                 end
             elseif d:IsA("BasePart") and d ~= terrain then
-                local nm = d.Name
                 local pn = d.Parent and d.Parent.Name or ""
-                if (matchAny(nm, itemKeys) or matchAny(pn, itemKeys)) and d.Size.Magnitude < 80 then
+                if (matchAny(d.Name, itemKeys) or matchAny(pn, itemKeys)) and d.Size.Magnitude < 80 then
                     local holder = d:FindFirstAncestorOfClass("Model")
                     local bad = holder and (playerChars[holder] or holder:FindFirstChildOfClass("Humanoid"))
                     if not bad then
@@ -180,7 +193,7 @@ scanWorld = function(done)
                         if d.Parent and d.Parent:IsA("Model") and #d.Parent:GetChildren() <= 12 then key = d.Parent end
                         if not seen[key] then
                             seen[key] = true
-                            items[#items + 1] = { kind = "item", key = key, inst = key, part = d }
+                            items[#items + 1] = { kind = "item", key = key, inst = key, part = d, t0 = d.Transparency }
                         end
                     end
                 end
@@ -193,9 +206,10 @@ scanWorld = function(done)
         if done then pcall(done, npcs, items, prompts) end
     end)
 end
+farm.scan = scanWorld
 
 ----------------------------------------------------------------------
--- Seleccion de objetivo
+-- Objetivos
 ----------------------------------------------------------------------
 local function entryPos(e)
     if e.kind == "mob" then
@@ -211,14 +225,21 @@ local function entryPos(e)
     return e.part.Position
 end
 
-local function nearest(list, myPos, range, now)
+local function consumed(e)
+    if not e.part or not e.part.Parent then return true end
+    if e.inst and e.inst ~= e.part and not e.inst.Parent then return true end
+    if e.kind == "item" and e.part.Transparency >= 0.95 and (e.t0 or 0) < 0.95 then return true end
+    return false
+end
+
+local function nearest(list, myPos, range, now, accept)
     local best, bestD = nil, range
     for i = #list, 1, -1 do
         local e = list[i]
         local pos = entryPos(e)
         if not pos then
             table.remove(list, i)
-        elseif (farm.blacklist[e.key] or 0) < now then
+        elseif (farm.blacklist[e.key] or 0) < now and (not accept or accept(e)) then
             local d = (pos - myPos).Magnitude
             if d <= bestD then best, bestD = e, d end
         end
@@ -226,25 +247,121 @@ local function nearest(list, myPos, range, now)
     return best
 end
 
+local function pickMob(myPos, now, range)
+    local sort = S.AutoFarmMobSort
+    if sort == "Nearest" then return nearest(farm.npcs, myPos, range, now) end
+    local best, bestV
+    for i = #farm.npcs, 1, -1 do
+        local e = farm.npcs[i]
+        local pos = entryPos(e)
+        if not pos then
+            table.remove(farm.npcs, i)
+        elseif (farm.blacklist[e.key] or 0) < now and (pos - myPos).Magnitude <= range then
+            local hp = e.hum.Health
+            if not bestV or (sort == "Lowest HP" and hp < bestV) or (sort == "Highest HP" and hp > bestV) then
+                best, bestV = e, hp
+            end
+        end
+    end
+    return best
+end
+
+local function itemAccept(e)
+    -- en "Traer a mi" solo se persiguen cosas que NO se pueden traer si el usuario lo pide; aqui: nada que perseguir
+    local mode = S.AutoFarmCollect
+    if mode == "Traer a mi" then return false end
+    if mode == "Hibrido (traer + ir)" then return not canPull(e.part) end
+    return true
+end
+
 local function pickTarget(myPos, now)
     local mode = S.AutoFarmMode
     local range = tonumber(S.AutoFarmRange) or 400
-    if mode == "Mobs / NPCs" then
-        return nearest(farm.npcs, myPos, range, now)
-    elseif mode == "Collectables" then
-        return nearest(farm.items, myPos, range, now)
-    elseif mode == "Prompts / Chests" then
-        return nearest(farm.prompts, myPos, range, now)
-    end
-    -- Auto: items y prompts primero (son rapidos), luego mobs
-    return nearest(farm.items, myPos, range, now)
+    if mode == "Mobs / NPCs" then return pickMob(myPos, now, range)
+    elseif mode == "Collectables" then return nearest(farm.items, myPos, range, now, itemAccept)
+    elseif mode == "Prompts / Chests" then return nearest(farm.prompts, myPos, range, now) end
+    return nearest(farm.items, myPos, range, now, itemAccept)
         or nearest(farm.prompts, myPos, range, now)
-        or nearest(farm.npcs, myPos, range, now)
+        or pickMob(myPos, now, range)
 end
 
 ----------------------------------------------------------------------
--- Acciones
+-- Movimiento / acciones
 ----------------------------------------------------------------------
+-- Devuelve true cuando ya llegaste. Instantaneo = tp directo; Suave = a X studs/s
+local function moveTo(hrp, goal, dt)
+    local rot = hrp.CFrame.Rotation
+    if S.AutoFarmMove ~= "Suave" then
+        hrp.CFrame = CFrame.new(goal) * rot
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        return true
+    end
+    local delta = goal - hrp.Position
+    local dist = delta.Magnitude
+    local stepLen = (tonumber(S.AutoFarmSpeed) or 120) * math.max(dt, 1 / 120)
+    if dist <= stepLen then
+        hrp.CFrame = CFrame.new(goal) * rot
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        return true
+    end
+    hrp.CFrame = CFrame.new(hrp.Position + delta.Unit * stepLen) * rot
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    return false
+end
+
+local function fireTouch(hrp, entry)
+    if type(firetouchinterest) ~= "function" then return end
+    local list = { entry.part }
+    if entry.inst and entry.inst:IsA("Model") then
+        for _, d in ipairs(entry.inst:GetChildren()) do
+            if d:IsA("BasePart") and d ~= entry.part then list[#list + 1] = d end
+        end
+    end
+    for _, p in ipairs(list) do
+        pcall(firetouchinterest, hrp, p, 0)
+        pcall(firetouchinterest, hrp, p, 1)
+    end
+end
+
+-- Imanta objetos cercanos hacia ti y toca desde lejos
+local function magnetPass(hrp, now)
+    local mode = S.AutoFarmMode
+    if mode == "Mobs / NPCs" or mode == "Prompts / Chests" then return end
+    local cm = S.AutoFarmCollect
+    local doPull = (cm == "Traer a mi" or cm == "Hibrido (traer + ir)")
+    local doAfar = S.AutoFarmTouchAfar
+    if not doPull and not doAfar then return end
+    local range = tonumber(S.AutoFarmMagnetRange) or 150
+    local myPos = hrp.Position
+    local count = 0
+    for i = #farm.items, 1, -1 do
+        local e = farm.items[i]
+        local pos = entryPos(e)
+        if not pos then
+            table.remove(farm.items, i)
+        elseif (farm.blacklist[e.key] or 0) < now and (pos - myPos).Magnitude <= range then
+            count = count + 1
+            if count > 60 then break end
+            if doPull and canPull(e.part) then
+                local goal = CFrame.new(myPos + Vector3.new(0, 1.5, 0))
+                if e.inst:IsA("Model") then pcall(function() e.inst:PivotTo(goal) end)
+                else e.part.CFrame = goal; e.part.AssemblyLinearVelocity = Vector3.zero end
+            end
+            if doAfar then
+                local last = farm.touchedAt[e.key] or 0
+                if now - last > 0.35 then
+                    farm.touchedAt[e.key] = now
+                    fireTouch(hrp, e)
+                end
+            end
+            if consumed(e) then
+                farm.collected = farm.collected + 1
+                farm.blacklist[e.key] = now + (tonumber(S.AutoFarmRevisit) or 4)
+            end
+        end
+    end
+end
+
 local function getTool(char, hum)
     local want = string.lower(tostring(S.AutoFarmTool or ""))
     local function ok(t) return want == "" or string.find(string.lower(t.Name), want, 1, true) ~= nil end
@@ -263,19 +380,30 @@ local function getTool(char, hum)
     return nil
 end
 
+local function hitMob(tool, e)
+    if S.AutoFarmTouch and type(firetouchinterest) == "function" then
+        local handle = tool and tool:FindFirstChild("Handle")
+        if handle then
+            for _, part in ipairs({ e.root, e.model:FindFirstChild("Head") }) do
+                if part then
+                    pcall(firetouchinterest, handle, part, 0)
+                    pcall(firetouchinterest, handle, part, 1)
+                end
+            end
+        end
+    end
+end
+
 local function attack(char, hum, e)
     local tool = getTool(char, hum)
     if tool then
         pcall(function() tool:Activate() end)
-        if S.AutoFarmTouch and type(firetouchinterest) == "function" then
-            local handle = tool:FindFirstChild("Handle")
-            if handle then
-                local head = e.model:FindFirstChild("Head")
-                for _, part in ipairs({ e.root, head }) do
-                    if part then
-                        pcall(firetouchinterest, handle, part, 0)
-                        pcall(firetouchinterest, handle, part, 1)
-                    end
+        hitMob(tool, e)
+        if S.AutoFarmMobMagnet then
+            for _, other in ipairs(farm.npcs) do
+                if other ~= e and other.hum.Parent and other.hum.Health > 0 and other.root.Parent
+                    and (other.root.Position - e.root.Position).Magnitude < 25 then
+                    hitMob(tool, other)
                 end
             end
         end
@@ -288,52 +416,40 @@ local function attack(char, hum, e)
     end
 end
 
-local function placeNear(myHRP, root)
+local function mobSpot(root)
     local dist = tonumber(S.AutoFarmDistance) or 4
     local style = S.AutoFarmStyle
     local tp = root.Position
-    local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-    if flatLook.Magnitude < 0.01 then flatLook = Vector3.new(0, 0, -1) end
-    flatLook = flatLook.Unit
+    local flat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+    if flat.Magnitude < 0.01 then flat = Vector3.new(0, 0, -1) end
+    flat = flat.Unit
     local pos
-    if style == "Above" then
-        pos = tp + Vector3.new(0, dist, 0)
-    elseif style == "Below" then
-        pos = tp - Vector3.new(0, dist, 0)
-    elseif style == "Front" then
-        pos = tp + flatLook * dist
-    else
-        pos = tp - flatLook * dist
-    end
-    local lookAt = Vector3.new(tp.X, pos.Y, tp.Z)
-    if (lookAt - pos).Magnitude < 0.05 then lookAt = pos + flatLook end
-    myHRP.CFrame = CFrame.lookAt(pos, lookAt)
-    myHRP.AssemblyLinearVelocity = Vector3.zero
-    myHRP.AssemblyAngularVelocity = Vector3.zero
+    if style == "Above" then pos = tp + Vector3.new(0, dist, 0)
+    elseif style == "Below" then pos = tp - Vector3.new(0, dist, 0)
+    elseif style == "Front" then pos = tp + flat * dist
+    else pos = tp - flat * dist end
+    return pos, Vector3.new(tp.X, pos.Y, tp.Z)
 end
 
 local function finishTarget(e, cooldown)
     farm.blacklist[e.key] = os.clock() + (cooldown or 3)
     farm.target = nil
+    farm.arrivedAt = nil
 end
 
-local function setStatus(text)
-    if farm.statusRow and farm.statusRow.Label and farm.statusRow.Label.Parent then
-        farm.statusRow:SetValue(text)
-    end
-end
-
-local function step()
+----------------------------------------------------------------------
+-- Paso principal
+----------------------------------------------------------------------
+local function step(dt)
     local char = getChar()
     local hum = getHum(char)
     local hrp = getHRP(char)
     if not char or not hum or not hrp or hum.Health <= 0 then
-        farm.target = nil
+        farm.target = nil; farm.arrivedAt = nil
         return
     end
     local now = os.clock()
 
-    -- pausa por vida baja
     local minHP = tonumber(S.AutoFarmMinHP) or 0
     if minHP > 0 and (hum.Health / math.max(hum.MaxHealth, 1)) * 100 < minHP then
         if not farm.lowHpWarned then
@@ -341,6 +457,7 @@ local function step()
             notify("Auto Farm pausado: vida baja", Color3.fromRGB(241, 196, 15))
         end
         farm.target = nil
+        setStatus("Pausado (vida baja)")
         return
     end
     farm.lowHpWarned = false
@@ -348,41 +465,64 @@ local function step()
     if now - farm.lastScan > 2 and not farm.scanning then scanWorld() end
     if now - farm.lastSim > 2 then farm.lastSim = now; boostSimulation() end
 
+    magnetPass(hrp, now)
+
     local e = farm.target
     if e then
         local pos = entryPos(e)
-        if not pos or (now - farm.targetSince) > (tonumber(S.AutoFarmTimeout) or 10) then
-            if e.kind == "mob" and (not pos) then farm.kills = farm.kills + 1 end
-            finishTarget(e, pos and 20 or 3)
+        if not pos or consumed(e) or (now - farm.targetSince) > (tonumber(S.AutoFarmTimeout) or 10) then
+            if e.kind == "mob" and not pos then farm.kills = farm.kills + 1 end
+            if e.kind ~= "mob" and (not pos or consumed(e)) then farm.collected = farm.collected + 1 end
+            finishTarget(e, pos and 20 or (tonumber(S.AutoFarmRevisit) or 4))
             e = nil
         end
     end
     if not e then
         e = pickTarget(hrp.Position, now)
         if not e then
-            setStatus("Buscando objetivos...")
+            setStatus(string.format("Buscando... (items %d / mobs %d)", #farm.items, #farm.npcs))
             return
         end
         farm.target = e
         farm.targetSince = now
-        farm.targetArrived = nil
+        farm.arrivedAt = nil
+        if e.kind == "item" then e.t0 = e.part.Transparency end
     end
+
+    local arriveWait = tonumber(S.AutoFarmArriveWait) or 0.3
 
     if e.kind == "mob" then
         local root = e.root
-        if S.AutoFarmApproach == "Bring target to me" and owned(root) then
-            local d = tonumber(S.AutoFarmDistance) or 4
-            root.CFrame = hrp.CFrame * CFrame.new(0, 0, -math.max(d, 3))
+        local bring = S.AutoFarmMobApproach == "Bring target to me" and owned(root)
+        if bring then
+            local d = math.max(tonumber(S.AutoFarmDistance) or 4, 3)
+            local cf = hrp.CFrame * CFrame.new(0, 0, -d)
+            root.CFrame = cf
             root.AssemblyLinearVelocity = Vector3.zero
             root.AssemblyAngularVelocity = Vector3.zero
+            if S.AutoFarmMobMagnet then
+                for _, other in ipairs(farm.npcs) do
+                    if other ~= e and other.root.Parent and other.hum.Health > 0 and owned(other.root)
+                        and (other.root.Position - hrp.Position).Magnitude <= (tonumber(S.AutoFarmMagnetRange) or 150) then
+                        other.root.CFrame = cf
+                        other.root.AssemblyLinearVelocity = Vector3.zero
+                    end
+                end
+            end
+            farm.arrivedAt = farm.arrivedAt or now
         else
-            placeNear(hrp, root)
+            local goal, look = mobSpot(root)
+            if moveTo(hrp, goal, dt) then
+                hrp.CFrame = CFrame.lookAt(hrp.Position, look + Vector3.new(0, 0, 0.001))
+                farm.arrivedAt = farm.arrivedAt or now
+            end
         end
         if S.AutoFarmAimCamera then
             local cam = Workspace.CurrentCamera
             if cam then cam.CFrame = CFrame.lookAt(cam.CFrame.Position, root.Position) end
         end
-        if now - farm.lastAttack >= (tonumber(S.AutoFarmAttackRate) or 0.12) then
+        if farm.arrivedAt and now - farm.arrivedAt >= math.min(arriveWait, 0.4)
+            and now - farm.lastAttack >= (tonumber(S.AutoFarmAttackRate) or 0.12) then
             farm.lastAttack = now
             attack(char, hum, e)
         end
@@ -390,53 +530,47 @@ local function step()
 
     elseif e.kind == "item" then
         local part = e.part
-        local bring = S.AutoFarmApproach == "Bring target to me" and not part.Anchored and owned(part)
-        if bring then
-            part.CFrame = hrp.CFrame
+        if canPull(part) and S.AutoFarmCollect ~= "Ir al objeto" then
+            local goal = CFrame.new(hrp.Position + Vector3.new(0, 1.5, 0))
+            if e.inst:IsA("Model") then pcall(function() e.inst:PivotTo(goal) end) else part.CFrame = goal end
+            farm.arrivedAt = farm.arrivedAt or now
         else
-            hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 2, 0))
-            hrp.AssemblyLinearVelocity = Vector3.zero
-        end
-        if type(firetouchinterest) == "function" then
-            local list = { part }
-            if e.inst:IsA("Model") then
-                for _, d in ipairs(e.inst:GetChildren()) do
-                    if d:IsA("BasePart") and d ~= part then list[#list + 1] = d end
-                end
-            end
-            for _, p in ipairs(list) do
-                pcall(firetouchinterest, hrp, p, 0)
-                pcall(firetouchinterest, hrp, p, 1)
+            if moveTo(hrp, part.Position + Vector3.new(0, 2, 0), dt) then
+                farm.arrivedAt = farm.arrivedAt or now
             end
         end
-        if not farm.targetArrived then farm.targetArrived = now end
-        if now - farm.targetArrived >= (tonumber(S.AutoFarmDelay) or 0.25) then
-            farm.collected = farm.collected + 1
-            farm.targetArrived = nil
-            finishTarget(e, 3)
+        -- ESPERA a que el juego te registre en el sitio, luego recoge
+        if farm.arrivedAt and now - farm.arrivedAt >= arriveWait then
+            fireTouch(hrp, e)
+            if now - farm.arrivedAt >= arriveWait + (tonumber(S.AutoFarmDelay) or 0.25) then
+                farm.collected = farm.collected + 1
+                finishTarget(e, tonumber(S.AutoFarmRevisit) or 4)
+            end
         end
-        setStatus(string.format("Item: %s | recogidos %d", tostring(e.part.Name), farm.collected))
+        setStatus(string.format("Item: %s | recogidos %d", tostring(part.Name), farm.collected))
 
     elseif e.kind == "prompt" then
         local part = e.part
-        hrp.CFrame = CFrame.new(part.Position + Vector3.new(0, 2.5, 0))
-        hrp.AssemblyLinearVelocity = Vector3.zero
         local prompt = e.inst
+        if moveTo(hrp, part.Position + Vector3.new(0, 2.5, 0), dt) then
+            farm.arrivedAt = farm.arrivedAt or now
+        end
         if S.AutoFarmInstantPrompt then pcall(function() prompt.HoldDuration = 0 end) end
-        if not farm.targetArrived then
-            farm.targetArrived = now
-        else
-            local fired = false
-            if type(fireproximityprompt) == "function" then
-                fired = pcall(fireproximityprompt, prompt)
+        if farm.arrivedAt and now - farm.arrivedAt >= math.max(arriveWait, 0.15) then
+            if now - (farm.touchedAt[prompt] or 0) > 0.3 then
+                farm.touchedAt[prompt] = now
+                local fired = false
+                if type(fireproximityprompt) == "function" then
+                    fired = pcall(fireproximityprompt, prompt)
+                end
+                if not fired then
+                    pcall(function() prompt:InputHoldBegin() end)
+                    task.delay(math.max(prompt.HoldDuration, 0.05) + 0.05, function() pcall(function() prompt:InputHoldEnd() end) end)
+                end
             end
-            if not fired then
-                pcall(function() prompt:InputHoldBegin() end)
-                task.delay(math.max(prompt.HoldDuration, 0.05) + 0.05, function() pcall(function() prompt:InputHoldEnd() end) end)
-            end
-            if now - farm.targetArrived >= math.max(tonumber(S.AutoFarmDelay) or 0.25, 0.2) then
+            local hold = S.AutoFarmInstantPrompt and 0 or (prompt.HoldDuration or 0)
+            if now - farm.arrivedAt >= arriveWait + math.max(tonumber(S.AutoFarmDelay) or 0.25, hold + 0.2) then
                 farm.collected = farm.collected + 1
-                farm.targetArrived = nil
                 finishTarget(e, 6)
             end
         end
@@ -448,12 +582,13 @@ end
 -- Start / Stop
 ----------------------------------------------------------------------
 local function stopFarm(restore)
-    if farm.beat then pcall(function() farm.beat:Disconnect() end); farm.beat = nil end
-    if farm.stepped then pcall(function() farm.stepped:Disconnect() end); farm.stepped = nil end
+    for _, key in ipairs({ "beat", "stepped", "idled" }) do
+        if farm[key] then pcall(function() farm[key]:Disconnect() end); farm[key] = nil end
+    end
     local wasRunning = farm.running
     farm.running = false
     farm.target = nil
-    farm.targetArrived = nil
+    farm.arrivedAt = nil
     if wasRunning and restore ~= false and S.AutoFarmReturn and farm.home then
         local hrp = getHRP(getChar())
         if hrp then
@@ -476,9 +611,9 @@ local function startFarm()
     boostSimulation()
     scanWorld()
 
-    farm.beat = RunService.Heartbeat:Connect(function()
+    farm.beat = RunService.Heartbeat:Connect(function(dt)
         if not S.AutoFarm then return end
-        local ok, err = pcall(step)
+        local ok, err = pcall(step, dt)
         if not ok and not farm.warned then
             farm.warned = true
             warn("[NexOs AutoFarm] " .. tostring(err))
@@ -490,6 +625,14 @@ local function startFarm()
         if not char then return end
         for _, part in ipairs(char:GetDescendants()) do
             if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end
+        end
+    end)
+    farm.idled = Services.LP.Idled:Connect(function()
+        if S.AutoFarmAntiAFK then
+            pcall(function()
+                VirtualUser:CaptureController()
+                VirtualUser:ClickButton2(Vector2.new(0, 0))
+            end)
         end
     end)
 end
@@ -516,7 +659,22 @@ local function summarize(npcs, items, prompts)
         #prompts, top(prompts, function(e) return e.part.Name end))
 end
 
-farm.scan = scanWorld
+local function slider(drawer, label, min, max, key, scaleMs)
+    local cur = S[key]
+    if scaleMs then cur = math.floor((cur or 0) * 1000) end
+    addSliderOption(drawer, label, min, max, cur, function(v)
+        S[key] = scaleMs and (v / 1000) or v
+        saveConfig()
+    end)
+end
+
+local function dropdown(drawer, label, list, key)
+    addDropdownOption(drawer, label, list, table.find(list, S[key]) or 1, function(_, opt) S[key] = opt; saveConfig() end)
+end
+
+local function toggle(drawer, label, key)
+    addToggleOption(drawer, label, S[key], function(v) S[key] = v; saveConfig() end)
+end
 
 registerModule("World", "Auto Farm", 580, 50, true, S.AutoFarm, function(v)
     S.AutoFarm = v
@@ -530,36 +688,55 @@ registerModule("World", "Auto Farm", 580, 50, true, S.AutoFarm, function(v)
     saveConfig()
 end, function(drawer)
     farm.statusRow = addInfoRowOption(drawer, "Estado", S.AutoFarm and "Activo" or "Apagado")
-    addDropdownOption(drawer, "Modo", MODES, table.find(MODES, S.AutoFarmMode) or 1, function(_, opt) S.AutoFarmMode = opt; saveConfig() end)
-    addDropdownOption(drawer, "Acercamiento", APPROACH, table.find(APPROACH, S.AutoFarmApproach) or 1, function(_, opt) S.AutoFarmApproach = opt; saveConfig() end)
-    addDropdownOption(drawer, "Posicion vs mob", STYLES, table.find(STYLES, S.AutoFarmStyle) or 1, function(_, opt) S.AutoFarmStyle = opt; saveConfig() end)
+
+    addSectionHeader(drawer, "General")
+    dropdown(drawer, "Modo", MODES, "AutoFarmMode")
     farm.filterBox = addTextboxOption(drawer, "Filtro de nombre (coma: goblin,coin)", "vacio = automatico", function(txt)
         S.AutoFarmFilter = txt; saveConfig(); farm.lastScan = 0
     end)
     farm.filterBox.Set(S.AutoFarmFilter or "")
+    slider(drawer, "Rango de busqueda (studs)", 20, 3000, "AutoFarmRange")
+    slider(drawer, "Tiempo max por objetivo (s)", 3, 40, "AutoFarmTimeout")
+    slider(drawer, "Pausar si vida < (%)", 0, 90, "AutoFarmMinHP")
+
+    addSectionHeader(drawer, "Recoleccion (items)")
+    dropdown(drawer, "Como recoger", COLLECT, "AutoFarmCollect")
+    slider(drawer, "Rango del iman (studs)", 20, 1000, "AutoFarmMagnetRange")
+    toggle(drawer, "Tocar desde lejos (firetouch)", "AutoFarmTouchAfar")
+    slider(drawer, "Espera al llegar, antes de recoger (ms)", 0, 2000, "AutoFarmArriveWait", true)
+    slider(drawer, "Tiempo recogiendo (ms)", 50, 2000, "AutoFarmDelay", true)
+    slider(drawer, "Revisitar item tras (s)", 1, 30, "AutoFarmRevisit")
+
+    addSectionHeader(drawer, "Movimiento")
+    dropdown(drawer, "Tipo de teletransporte", MOVE, "AutoFarmMove")
+    slider(drawer, "Velocidad suave (studs/s)", 20, 400, "AutoFarmSpeed")
+    toggle(drawer, "Noclip mientras farmea", "AutoFarmNoclip")
+    toggle(drawer, "Volver al inicio al apagar", "AutoFarmReturn")
+    toggle(drawer, "Anti-AFK", "AutoFarmAntiAFK")
+
+    addSectionHeader(drawer, "Mobs / combate")
+    dropdown(drawer, "Acercamiento al mob", MOBAPP, "AutoFarmMobApproach")
+    dropdown(drawer, "Elegir mob", MOBSORT, "AutoFarmMobSort")
+    dropdown(drawer, "Posicion vs mob", STYLES, "AutoFarmStyle")
+    slider(drawer, "Distancia al mob (studs)", 2, 15, "AutoFarmDistance")
     local toolBox = addTextboxOption(drawer, "Herramienta (nombre, vacio = la primera)", "sword", function(txt) S.AutoFarmTool = txt; saveConfig() end)
     toolBox.Set(S.AutoFarmTool or "")
-    addSliderOption(drawer, "Rango de busqueda (studs)", 20, 3000, S.AutoFarmRange, function(v) S.AutoFarmRange = v; saveConfig() end)
-    addSliderOption(drawer, "Distancia al mob (studs)", 2, 15, S.AutoFarmDistance, function(v) S.AutoFarmDistance = v; saveConfig() end)
-    addSliderOption(drawer, "Espera por item (ms)", 50, 1500, math.floor((S.AutoFarmDelay or 0.25) * 1000), function(v) S.AutoFarmDelay = v / 1000; saveConfig() end)
-    addSliderOption(drawer, "Velocidad de ataque (ms)", 30, 800, math.floor((S.AutoFarmAttackRate or 0.12) * 1000), function(v) S.AutoFarmAttackRate = v / 1000; saveConfig() end)
-    addSliderOption(drawer, "Tiempo max por objetivo (s)", 3, 40, S.AutoFarmTimeout, function(v) S.AutoFarmTimeout = v; saveConfig() end)
-    addSliderOption(drawer, "Pausar si vida < (%)", 0, 90, S.AutoFarmMinHP, function(v) S.AutoFarmMinHP = v; saveConfig() end)
-    addToggleOption(drawer, "Noclip mientras farmea", S.AutoFarmNoclip, function(v) S.AutoFarmNoclip = v; saveConfig() end)
-    addToggleOption(drawer, "Volver al inicio al apagar", S.AutoFarmReturn, function(v) S.AutoFarmReturn = v; saveConfig() end)
-    addToggleOption(drawer, "Golpe por touch (melee)", S.AutoFarmTouch, function(v) S.AutoFarmTouch = v; saveConfig() end)
-    addToggleOption(drawer, "Click virtual extra", S.AutoFarmClick, function(v) S.AutoFarmClick = v; saveConfig() end)
-    addToggleOption(drawer, "Apuntar camara al mob (armas a distancia)", S.AutoFarmAimCamera, function(v) S.AutoFarmAimCamera = v; saveConfig() end)
-    addToggleOption(drawer, "Prompts instantaneos (HoldDuration 0)", S.AutoFarmInstantPrompt, function(v) S.AutoFarmInstantPrompt = v; saveConfig() end)
+    slider(drawer, "Velocidad de ataque (ms)", 30, 800, "AutoFarmAttackRate", true)
+    toggle(drawer, "Imantar TODOS los mobs cercanos", "AutoFarmMobMagnet")
+    toggle(drawer, "Golpe por touch (melee)", "AutoFarmTouch")
+    toggle(drawer, "Click virtual extra", "AutoFarmClick")
+    toggle(drawer, "Apuntar camara al mob (armas a distancia)", "AutoFarmAimCamera")
 
+    addSectionHeader(drawer, "Prompts / cofres")
+    toggle(drawer, "Prompts instantaneos (HoldDuration 0)", "AutoFarmInstantPrompt")
+
+    addSectionHeader(drawer, "Herramientas")
     local scanRow = addInfoRowOption(drawer, "Ultimo scan", "-")
-    farm.scanLabel = scanRow
     addButtonOption(drawer, "Scan: que se puede farmear aqui?", function()
         notify("Escaneando el juego...", Color3.fromRGB(100, 170, 255))
         scanWorld(function(npcs, items, prompts)
-            local text = summarize(npcs, items, prompts)
             scanRow:SetValue(string.format("%d mobs / %d items / %d prompts", #npcs, #items, #prompts))
-            notify(text, Color3.fromRGB(50, 195, 75))
+            notify(summarize(npcs, items, prompts), Color3.fromRGB(50, 195, 75))
         end)
     end)
     addButtonOption(drawer, "Usar el nombre del mob mas cercano como filtro", function()
@@ -571,6 +748,22 @@ end, function(drawer)
         if farm.filterBox then farm.filterBox.Set(e.model.Name) end
         saveConfig()
         notify("Filtro: " .. e.model.Name, Color3.fromRGB(50, 195, 75))
+    end)
+    addButtonOption(drawer, "Usar el nombre del item mas cercano como filtro", function()
+        local hrp = getHRP(getChar())
+        if not hrp then return end
+        local e = nearest(farm.items, hrp.Position, math.huge, os.clock())
+        if not e then notify("No hay items escaneados. Pulsa Scan primero.", Color3.fromRGB(241, 196, 15)); return end
+        S.AutoFarmFilter = e.part.Name
+        if farm.filterBox then farm.filterBox.Set(e.part.Name) end
+        saveConfig()
+        notify("Filtro: " .. e.part.Name, Color3.fromRGB(50, 195, 75))
+    end)
+    addButtonOption(drawer, "Limpiar filtro", function()
+        S.AutoFarmFilter = ""
+        if farm.filterBox then farm.filterBox.Set("") end
+        farm.lastScan = 0
+        saveConfig()
     end)
 end, false)
 
