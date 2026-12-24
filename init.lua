@@ -207,7 +207,7 @@ end
 local Modules = {
     "Modules/Combat/GodMode",
     "Modules/Combat/AutoplayBot",
-    "Modules/Combat/KillAura",
+    "Modules/Combat/KillAura", "Modules/Combat/AutoKill",
     "Modules/Combat/SilentAim",
     "Modules/Combat/NoRecoil",
     "Modules/Combat/AutoClicker",

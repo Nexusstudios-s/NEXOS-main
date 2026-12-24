@@ -261,6 +261,18 @@ addCommand("farm", { desc = "Auto Farm: farm on/off/scan", usage = "farm [on|off
             setModule("Auto Farm", "toggle")
         end
     end }, "autofarm")
+addCommand("kill", { desc = "Auto Kill: kill <jugador> | kill off", usage = "kill <jugador|off>", arg = "player",
+    run = function(a)
+        a = trim(a)
+        local ak = VH.AutoKill
+        if not ak then notify("Auto Kill module is not loaded", RED); return end
+        if a:lower() == "off" or a == "" then setModule("Auto Kill", "off"); ak.setOnly(""); return end
+        local p = findPlayer(a)
+        if not p then notify("Player not found: " .. a, RED); return end
+        ak.setOnly(p.Name)
+        ak.start()
+        notify("Auto Kill -> " .. p.DisplayName, GREEN)
+    end }, "ak")
 addCommand("allies", { desc = "Lista tus aliados detectados (team check)", usage = "allies",
     run = function()
         local list = {}
