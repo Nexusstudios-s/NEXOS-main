@@ -720,6 +720,7 @@ local Modules = {
     "Modules/Movement/ShoulderSit",
     "Modules/Movement/Dash",
     "Modules/Movement/Drift",
+    "Modules/Movement/FeatherFall",
 
     "Modules/Render/ESPBoxOutlines",
     "Modules/Render/ESPPreview",
