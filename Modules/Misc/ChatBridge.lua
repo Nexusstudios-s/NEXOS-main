@@ -31,6 +31,7 @@ local function default(key, value) if S[key] == nil then S[key] = value end end
 default("ChatBridgeActive", true)
 default("ChatBridgePrefix", ";")
 default("ChatBridgeMirror", false)
+default("ChatBridgeGlobalPrefix", ":")
 default("ChatBridgeGlobalMode", false)
 
 local GREEN = Color3.fromRGB(50, 195, 75)
@@ -193,6 +194,13 @@ local function parse(text)
     if g then return "global", g end
     local c = text:match("^/nx%s+(.+)$") or text:match("^/nex%s+(.+)$") or text:match("^/nexos%s+(.+)$")
     if c then return "cmd", c end
+    -- ":mensaje" -> chat global del menu (sin los dos puntos, el mensaje va normal al chat de Roblox)
+    local gp = tostring(S.ChatBridgeGlobalPrefix or ":")
+    if #gp > 0 and text:sub(1, #gp) == gp then
+        local rest = trim(text:sub(#gp + 1))
+        local isEmoticon = #rest < 2 or rest:match("^[%)%(DPpOo3v/\\|%*%-%]%[]+$") ~= nil
+        if not isEmoticon then return "global", rest end
+    end
     local pfx = tostring(S.ChatBridgePrefix or ";")
     if #pfx > 0 and text:sub(1, #pfx) == pfx then
         local rest = text:sub(#pfx + 1)
@@ -295,6 +303,14 @@ registerModule("Misc", "Chat Bridge", 640, 110, true, S.ChatBridgeActive, functi
     S.ChatBridgeActive = v
     saveConfig()
 end, function(drawer)
+    local gpfx = addTextboxOption(drawer, "Prefijo del chat global en Roblox (por defecto :)", ":", function(txt)
+        txt = trim(txt)
+        if txt == "" or #txt > 3 then notify("Prefijo invalido (1-3 caracteres)", RED); return end
+        S.ChatBridgeGlobalPrefix = txt
+        saveConfig()
+        notify("Prefijo global: " .. txt .. "mensaje", GREEN)
+    end)
+    gpfx.Set(S.ChatBridgeGlobalPrefix or ":")
     local pfx = addTextboxOption(drawer, "Prefijo de comandos en el chat de Roblox", ";", function(txt)
         txt = trim(txt)
         if txt == "" or #txt > 3 then notify("Prefijo invalido (1-3 caracteres)", RED); return end
@@ -306,7 +322,8 @@ end, function(drawer)
     addToggleOption(drawer, "Espejo: chat global -> chat de Roblox", S.ChatBridgeMirror, function(v) bridge.setMirror(v) end)
     addToggleOption(drawer, "Modo global (todo lo que escribas va al global)", S.ChatBridgeGlobalMode, function(v) bridge.setGlobalMode(v) end)
     addButtonOption(drawer, "Ayuda de comandos en el chat", function()
-        bridge.info("Escribe ;comando (ej ;fly, ;ws 50, ;tp nombre) o /nx comando. ;g mensaje = chat global. ;gmode = modo global.")
+        bridge.info("Escribe :mensaje en el chat de Roblox para mandarlo al chat global del menu (sin los dos puntos va normal al juego).")
+        bridge.info("Comandos: ;fly, ;ws 50, ;tp nombre, /nx comando. ;g mensaje tambien envia al global.")
         bridge.info("Tambien puedes escribir el nombre de cualquier modulo: ;aimbot, ;wallhack, ;auto farm")
     end)
 end, false)

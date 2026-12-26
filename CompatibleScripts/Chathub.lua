@@ -867,6 +867,16 @@ do
     end
 end
 
+local NAME_PALETTE = {
+    Color3.fromRGB(110, 170, 255), Color3.fromRGB(120, 230, 150), Color3.fromRGB(255, 160, 110), Color3.fromRGB(200, 140, 255),
+    Color3.fromRGB(255, 130, 170), Color3.fromRGB(90, 220, 220), Color3.fromRGB(240, 210, 100), Color3.fromRGB(170, 200, 130),
+}
+local function nameColorFor(name)
+    local h = 0
+    for i = 1, #name do h = (h * 31 + string.byte(name, i)) % 997 end
+    return NAME_PALETTE[(h % #NAME_PALETTE) + 1]
+end
+
 local Design = VH and VH.UI and VH.UI.Design
 if Design then Design.palette(HubTheme) end
 
@@ -1510,7 +1520,7 @@ CUI.styleScrollBar(UsersScroller, 4)
 do
     local layout = Instance.new("UIListLayout", UsersScroller)
     layout.SortOrder = Enum.SortOrder.LayoutOrder
-    layout.Padding = UDim.new(0, 4)
+    layout.Padding = UDim.new(0, 7)
     layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
         UsersScroller.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 14)
     end)
@@ -1543,7 +1553,7 @@ do
     ChatChannelDesc.Size = UDim2.new(0.5, -90, 1, 0)
     ChatChannelDesc.Position = UDim2.new(0.5, 0, 0, 0)
     ChatChannelDesc.BackgroundTransparency = 1
-    ChatChannelDesc.Text = "Cross-game network communication"
+    ChatChannelDesc.Text = "Tip: en el chat de Roblox escribe  :mensaje  para enviarlo aqui"
     ChatChannelDesc.TextColor3 = Color3.fromRGB(120, 125, 134)
     ChatChannelDesc.Font = HubTheme.font
     ChatChannelDesc.TextSize = 11
@@ -1766,18 +1776,18 @@ do
     TextBox.Size = UDim2.new(1, -86, 1, 0)
     TextBox.Position = UDim2.new(0, 0, 0, 0)
     TextBox.BackgroundColor3 = Color3.fromRGB(11, 12, 18)
-    TextBox.BackgroundTransparency = 0.16
+    TextBox.BackgroundTransparency = 0.1
     TextBox.TextColor3 = Color3.fromRGB(242, 243, 245)
     TextBox.PlaceholderColor3 = Color3.fromRGB(120, 125, 134)
-    TextBox.PlaceholderText = "Message #global-cross-chat...   (@name mention  |  ;cmd runs a command)"
+    TextBox.PlaceholderText = "Escribe al chat global...   (@mencion  |  ;comando)"
     TextBox.Font = HubTheme.font
-    TextBox.TextSize = 11
+    TextBox.TextSize = 13
     TextBox.TextXAlignment = Enum.TextXAlignment.Left
     TextBox.ClearTextOnFocus = false
     TextBox.Text = ""
     TextBox.Parent = inputC
-    Instance.new("UIPadding", TextBox).PaddingLeft = UDim.new(0, 10)
-    Instance.new("UICorner", TextBox).CornerRadius = UDim.new(0, 4)
+    Instance.new("UIPadding", TextBox).PaddingLeft = UDim.new(0, 14)
+    Instance.new("UICorner", TextBox).CornerRadius = UDim.new(0, 12)
     local tbStroke = Instance.new("UIStroke", TextBox)
     tbStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     tbStroke.Color = Color3.fromRGB(42, 42, 50)
@@ -1796,9 +1806,9 @@ do
     -- Vibrant green Send button with crisp gradient & contrast
     SendBtn.Size = UDim2.new(0, 80, 1, 0)
     SendBtn.Position = UDim2.new(1, -80, 0, 0)
-    SendBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
+    SendBtn.BackgroundColor3 = HubTheme.accent
     SendBtn.BorderSizePixel = 0
-    SendBtn.Text = "Send ⏎"
+    SendBtn.Text = "Send  ➤"
     SendBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
     SendBtn.Font = HubTheme.fontBold
     SendBtn.TextSize = 12
@@ -1806,25 +1816,25 @@ do
     SendBtn.ZIndex = 5
     SendBtn.Visible = true
     SendBtn.Parent = inputC
-    Instance.new("UICorner", SendBtn).CornerRadius = UDim.new(0, 4)
+    Instance.new("UICorner", SendBtn).CornerRadius = UDim.new(0, 12)
 
     local sendBorder = Instance.new("UIStroke", SendBtn)
     sendBorder.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    sendBorder.Color = Color3.fromRGB(130, 245, 175)
+    sendBorder.Color = HubTheme.accentHover
     sendBorder.Transparency = 0.65
     sendBorder.Thickness = 1
 
     local sendGrad = Instance.new("UIGradient", SendBtn)
     sendGrad.Name = "SendGradient"
-    sendGrad.Color = ColorSequence.new(Color3.fromRGB(46, 204, 113), Color3.fromRGB(28, 155, 86))
+    sendGrad.Color = ColorSequence.new(HubTheme.accent, HubTheme.accentGradient or HubTheme.accent)
     sendGrad.Rotation = 90
 
     SendBtn.MouseEnter:Connect(function()
-        SendBtn.BackgroundColor3 = Color3.fromRGB(58, 218, 126)
+        SendBtn.BackgroundColor3 = HubTheme.accentHover
         SendBtn.BackgroundTransparency = 0.08
     end)
     SendBtn.MouseLeave:Connect(function()
-        SendBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
+        SendBtn.BackgroundColor3 = HubTheme.accent
         SendBtn.BackgroundTransparency = 0
     end)
 end
@@ -3490,8 +3500,11 @@ refreshChatUI = function(messages, adminPool)
         local MsgFrame = Instance.new("Frame")
         MsgFrame.Size = UDim2.new(1, 0, 0, 0)
         MsgFrame.AutomaticSize = Enum.AutomaticSize.Y
-        MsgFrame.BackgroundColor3 = isMentioned and Color3.fromRGB(48, 40, 24) or Color3.fromRGB(13, 14, 21)
-        MsgFrame.BackgroundTransparency = isMentioned and 0.28 or 0.56
+        local isMine = (uName == Username)
+        local nameCol = isMine and HubTheme.accent or nameColorFor(uName)
+        MsgFrame.BackgroundColor3 = isMentioned and Color3.fromRGB(48, 40, 24)
+            or (isMine and Color3.fromRGB(13, 14, 21):Lerp(HubTheme.accent, 0.16) or Color3.fromRGB(13, 14, 21))
+        MsgFrame.BackgroundTransparency = isMentioned and 0.28 or (isMine and 0.4 or 0.52)
         MsgFrame.BorderSizePixel = 0
         MsgFrame.Parent = ChatScrolling
         Net.frames[msgKey] = MsgFrame
@@ -3503,17 +3516,31 @@ refreshChatUI = function(messages, adminPool)
                 TweenService:Create(MsgFrame, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundTransparency = targetTrans }):Play()
             end)
         end
-        Instance.new("UICorner", MsgFrame).CornerRadius = UDim.new(0, 6)
+        Instance.new("UICorner", MsgFrame).CornerRadius = UDim.new(0, 10)
+        do
+            local g = Instance.new("UIGradient")
+            g.Rotation = 90
+            g.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 0.25) })
+            g.Parent = MsgFrame
+            local stripe = Instance.new("Frame")
+            stripe.Name = "UserStripe"
+            stripe.Size = UDim2.new(0, 3, 1, -10)
+            stripe.Position = UDim2.new(0, -6, 0, 5)
+            stripe.BackgroundColor3 = nameCol
+            stripe.BorderSizePixel = 0
+            stripe.Parent = MsgFrame
+            Instance.new("UICorner", stripe).CornerRadius = UDim.new(1, 0)
+        end
         local ms = Instance.new("UIStroke", MsgFrame)
         ms.Color = isMentioned and HubTheme.yellow or (uName == Username and HubTheme.accent or Color3.fromRGB(30, 32, 44))
         ms.Transparency = isMentioned and 0.35 or (uName == Username and 0.4 or 0.45)
         ms.Thickness = 1
 
         local pad = Instance.new("UIPadding", MsgFrame)
-        pad.PaddingTop = UDim.new(0, 4)
-        pad.PaddingBottom = UDim.new(0, 4)
-        pad.PaddingLeft = UDim.new(0, 6)
-        pad.PaddingRight = UDim.new(0, 6)
+        pad.PaddingTop = UDim.new(0, 6)
+        pad.PaddingBottom = UDim.new(0, 6)
+        pad.PaddingLeft = UDim.new(0, 10)
+        pad.PaddingRight = UDim.new(0, 8)
 
         if isMentioned then
             local accent = Instance.new("Frame")
@@ -3532,6 +3559,13 @@ refreshChatUI = function(messages, adminPool)
         AvatarBtn.Image = getAvatarThumb(cachedUserIds[uName], uName)
         AvatarBtn.Parent = MsgFrame
         Instance.new("UICorner", AvatarBtn).CornerRadius = UDim.new(1, 0)
+        do
+            local ring = Instance.new("UIStroke", AvatarBtn)
+            ring.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+            ring.Color = nameCol
+            ring.Thickness = 2
+            ring.Transparency = 0.25
+        end
 
         AvatarBtn.MouseButton1Click:Connect(function()
             local found = nil
@@ -3596,8 +3630,9 @@ refreshChatUI = function(messages, adminPool)
             NameBtn.Text = "👑 " .. uName
         elseif uName == Username then
             originalNameCol = HubTheme.accent
-            NameBtn.Text = uName
+            NameBtn.Text = uName .. "  (you)"
         else
+            originalNameCol = nameCol
             NameBtn.Text = uName
         end
         NameBtn.TextColor3 = originalNameCol
@@ -3820,8 +3855,9 @@ refreshChatUI = function(messages, adminPool)
             MsgText.AutomaticSize = Enum.AutomaticSize.Y
             MsgText.BackgroundTransparency = 1
             MsgText.Font = HubTheme.font
-            MsgText.TextSize = 13
-            MsgText.TextColor3 = Color3.fromRGB(219, 222, 225)
+            MsgText.TextSize = 14
+            MsgText.LineHeight = 1.08
+            MsgText.TextColor3 = Color3.fromRGB(226, 229, 236)
             MsgText.TextXAlignment = Enum.TextXAlignment.Left
             MsgText.TextWrapped = true
             MsgText.RichText = true
