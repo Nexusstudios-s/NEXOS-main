@@ -475,8 +475,11 @@ end
 local function startScale()
     local hum = humOf(LP.Character)
     if hum and not hum:FindFirstChild("BodyHeightScale") then
-        notify("Resize Self: solo funciona con personajes R15", RED)
+        notify("Resize Self: este personaje no tiene valores de escala (R6 o rig custom). No se puede.", RED)
+    else
+        notify("Resize Self ON (solo lo ves tu: el tamano no se replica a los demas)", Color3.fromRGB(241, 196, 15))
     end
+    if hum then pcall(function() hum.AutomaticScalingEnabled = true end) end
     startLoop("scale", function(dt, st)
         st.t = (st.t or 99) + dt
         if st.t < 0.4 then return end
@@ -484,11 +487,24 @@ local function startScale()
         applyScales(false)
     end)
 end
+local SCALE_PRESETS = {
+    ["Gigante"] = { 3, 3, 3, 1 }, ["Diminuto"] = { 0.4, 0.4, 0.4, 1 }, ["Cabezon"] = { 1, 1, 1, 4 },
+    ["Panqueque"] = { 0.3, 2.5, 2.5, 1 }, ["Espagueti"] = { 2.5, 0.4, 0.4, 1 }, ["Normal"] = { 1, 1, 1, 1 },
+}
+local PRESET_NAMES = { "Gigante", "Diminuto", "Cabezon", "Panqueque", "Espagueti", "Normal" }
 registerModule("Troll", "Resize Self", 740, 320, true, S.TrollScale, toggleModule("Resize Self", "TrollScale", startScale, scaleStop), function(drawer)
-    addSliderOption(drawer, "Alto (x0.1)", 2, 60, math.floor(S.TrollScaleH * 10), function(v) S.TrollScaleH = v / 10; saveConfig() end)
-    addSliderOption(drawer, "Ancho (x0.1)", 2, 60, math.floor(S.TrollScaleW * 10), function(v) S.TrollScaleW = v / 10; saveConfig() end)
-    addSliderOption(drawer, "Profundidad (x0.1)", 2, 60, math.floor(S.TrollScaleD * 10), function(v) S.TrollScaleD = v / 10; saveConfig() end)
-    addSliderOption(drawer, "Cabeza (x0.1)", 2, 60, math.floor(S.TrollScaleHead * 10), function(v) S.TrollScaleHead = v / 10; saveConfig() end)
+    UI.addInfoRowOption(drawer, "Nota", "R15 y solo lo ves tu")
+    addDropdownOption(drawer, "Preset", PRESET_NAMES, 1, function(_, name)
+        local p = SCALE_PRESETS[name]
+        if not p then return end
+        S.TrollScaleH, S.TrollScaleW, S.TrollScaleD, S.TrollScaleHead = p[1], p[2], p[3], p[4]
+        saveConfig()
+        if S.TrollScale then applyScales(false) else notify("Activa Resize Self para aplicar el preset", GRAY) end
+    end)
+    addSliderOption(drawer, "Alto (x0.1)", 2, 60, math.floor(S.TrollScaleH * 10), function(v) S.TrollScaleH = v / 10; saveConfig(); if S.TrollScale then applyScales(false) end end)
+    addSliderOption(drawer, "Ancho (x0.1)", 2, 60, math.floor(S.TrollScaleW * 10), function(v) S.TrollScaleW = v / 10; saveConfig(); if S.TrollScale then applyScales(false) end end)
+    addSliderOption(drawer, "Profundidad (x0.1)", 2, 60, math.floor(S.TrollScaleD * 10), function(v) S.TrollScaleD = v / 10; saveConfig(); if S.TrollScale then applyScales(false) end end)
+    addSliderOption(drawer, "Cabeza (x0.1)", 2, 60, math.floor(S.TrollScaleHead * 10), function(v) S.TrollScaleHead = v / 10; saveConfig(); if S.TrollScale then applyScales(false) end end)
 end, false)
 
 -- ---------------------------------------------------------------- Sit / Jump spam
