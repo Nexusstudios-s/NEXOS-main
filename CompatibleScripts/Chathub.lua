@@ -1543,7 +1543,7 @@ do
 
     ChatChannelTitle.Size = UDim2.new(0.5, 0, 1, 0)
     ChatChannelTitle.BackgroundTransparency = 1
-    ChatChannelTitle.Text = "💬 # global-cross-chat"
+    ChatChannelTitle.Text = "🌐  Global Chat"
     ChatChannelTitle.TextColor3 = Color3.fromRGB(242, 243, 245)
     ChatChannelTitle.Font = HubTheme.fontBold
     ChatChannelTitle.TextSize = 13
@@ -1553,7 +1553,7 @@ do
     ChatChannelDesc.Size = UDim2.new(0.5, -90, 1, 0)
     ChatChannelDesc.Position = UDim2.new(0.5, 0, 0, 0)
     ChatChannelDesc.BackgroundTransparency = 1
-    ChatChannelDesc.Text = "Tip: en el chat de Roblox escribe  :mensaje  para enviarlo aqui"
+    ChatChannelDesc.Text = "Roblox chat:  \": mensaje\"  -> llega aqui"
     ChatChannelDesc.TextColor3 = Color3.fromRGB(120, 125, 134)
     ChatChannelDesc.Font = HubTheme.font
     ChatChannelDesc.TextSize = 11
@@ -3695,7 +3695,7 @@ refreshChatUI = function(messages, adminPool)
         ReplyBtn.LayoutOrder = 4
         ReplyBtn.Size = UDim2.new(0, 48, 0, 16)
         ReplyBtn.BackgroundColor3 = Color3.fromRGB(24, 28, 38)
-        ReplyBtn.BackgroundTransparency = 0.2
+        ReplyBtn.BackgroundTransparency = 0.55
         ReplyBtn.BorderSizePixel = 0
         ReplyBtn.Font = HubTheme.fontBold
         ReplyBtn.TextSize = 10
@@ -3714,7 +3714,7 @@ refreshChatUI = function(messages, adminPool)
         ReplyBtn.MouseLeave:Connect(function()
             ReplyBtn.BackgroundColor3 = Color3.fromRGB(24, 28, 38)
             ReplyBtn.TextColor3 = Color3.fromRGB(160, 175, 205)
-            ReplyBtn.BackgroundTransparency = 0.2
+            ReplyBtn.BackgroundTransparency = 0.55
         end)
 
         ReplyBtn.MouseButton1Click:Connect(function()
@@ -3725,7 +3725,7 @@ refreshChatUI = function(messages, adminPool)
         DelBtn.LayoutOrder = 5
         DelBtn.Size = UDim2.new(0, 18, 0, 16)
         DelBtn.BackgroundColor3 = Color3.fromRGB(36, 20, 24)
-        DelBtn.BackgroundTransparency = 0.3
+        DelBtn.BackgroundTransparency = 0.65
         DelBtn.BorderSizePixel = 0
         DelBtn.Font = HubTheme.fontBold
         DelBtn.TextSize = 11
@@ -3744,7 +3744,7 @@ refreshChatUI = function(messages, adminPool)
         DelBtn.MouseLeave:Connect(function()
             DelBtn.BackgroundColor3 = Color3.fromRGB(36, 20, 24)
             DelBtn.TextColor3 = Color3.fromRGB(240, 96, 108)
-            DelBtn.BackgroundTransparency = 0.3
+            DelBtn.BackgroundTransparency = 0.65
         end)
 
         DelBtn.MouseButton1Click:Connect(function()
@@ -3861,8 +3861,51 @@ refreshChatUI = function(messages, adminPool)
             MsgText.TextXAlignment = Enum.TextXAlignment.Left
             MsgText.TextWrapped = true
             MsgText.RichText = true
-            MsgText.Text = msgBody
+            local hexA = string.format("#%02X%02X%02X", math.floor(HubTheme.accent.R * 255), math.floor(HubTheme.accent.G * 255), math.floor(HubTheme.accent.B * 255))
+            MsgText.Text = (string.gsub(msgBody, "(https?://%S+)", '<u><font color="#6EB5FF">%1</font></u>'))
             MsgText.Parent = ContentFrame
+
+            -- Chips de enlaces: clic = copiar al portapapeles
+            local links = {}
+            for url in string.gmatch(msgBody, "https?://%S+") do
+                links[#links + 1] = (string.gsub(url, "[%.,;:!%?%)]+$", ""))
+                if #links >= 3 then break end
+            end
+            if #links > 0 then
+                local chips = Instance.new("Frame")
+                chips.LayoutOrder = 4
+                chips.Size = UDim2.new(1, 0, 0, 0)
+                chips.AutomaticSize = Enum.AutomaticSize.Y
+                chips.BackgroundTransparency = 1
+                chips.Parent = ContentFrame
+                local cl = Instance.new("UIListLayout", chips)
+                cl.FillDirection = Enum.FillDirection.Horizontal
+                cl.Wraps = true
+                cl.Padding = UDim.new(0, 6)
+                for _, url in ipairs(links) do
+                    local shown = string.gsub(url, "^https?://", "")
+                    if #shown > 38 then shown = string.sub(shown, 1, 36) .. ".." end
+                    local chip = Instance.new("TextButton")
+                    chip.Size = UDim2.new(0, 0, 0, 22)
+                    chip.AutomaticSize = Enum.AutomaticSize.X
+                    chip.BackgroundColor3 = Color3.fromRGB(26, 40, 64)
+                    chip.BackgroundTransparency = 0.15
+                    chip.BorderSizePixel = 0
+                    chip.Font = HubTheme.fontBold
+                    chip.TextSize = 11
+                    chip.TextColor3 = Color3.fromRGB(150, 200, 255)
+                    chip.Text = "  🔗 " .. shown .. "  ·  copiar  "
+                    chip.AutoButtonColor = true
+                    chip.Parent = chips
+                    Instance.new("UICorner", chip).CornerRadius = UDim.new(0, 8)
+                    local cs = Instance.new("UIStroke", chip)
+                    cs.Color = Color3.fromRGB(70, 120, 200); cs.Transparency = 0.5; cs.Thickness = 1
+                    chip.MouseButton1Click:Connect(function()
+                        if copyToClipboard(url) then showToast("Link copiado", HubTheme.green)
+                        else showToast("Tu executor no tiene portapapeles", HubTheme.red) end
+                    end)
+                end
+            end
         end
     end
 
@@ -4457,9 +4500,22 @@ ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(Net.refreshVisibleTab)
 --   _G.ChatHub_SetMirror(cb|nil)  -> cb(msg) por cada mensaje global NUEVO (aunque la ventana este cerrada)
 -- ============================================================================
 _G.ChatHub_Send = function(text)
-    if not running or type(text) ~= "string" then return false end
-    local ok = pcall(sendChatMessage, text)
-    return ok
+    if not running or type(text) ~= "string" then return false, "hub" end
+    -- Siempre al chat GLOBAL, sin importar en que pestana este el menu (users, server, history...)
+    local clean = sanitizeText(text)
+    if clean == "" then return false, "mensaje vacio" end
+    if tick() - lastChatTime < 0.6 then return false, "muy rapido, espera un momento" end
+    lastChatTime = tick()
+    Net.spawn(function()
+        local ok, reason = Net.call("POST", "executor_chat", { username = Username, message = clean }, "return=minimal")
+        if not running then return end
+        if not ok then
+            showToast("Send failed: " .. tostring(reason), HubTheme.red)
+        elseif currentTab == "global" then
+            fetchChat(true)
+        end
+    end)
+    return true
 end
 _G.ChatHub_SetMirror = function(cb)
     Net.mirrorCb = cb

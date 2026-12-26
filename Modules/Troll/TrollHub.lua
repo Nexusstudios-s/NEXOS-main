@@ -6,6 +6,7 @@
 --   Mimic Animations  : copias en tiempo real sus animaciones (baile, caminar, emotes)
 --   Emote Spam        : bailes y emotes en bucle
 --   Chat Spam         : mensajes en bucle (con {name}) al chat de Roblox o al global
+--   Haunt Tour / Statue Pose / Fake Ragdoll / Resize Self / Sit-Jump Spam
 -- Objetivo en cada modulo: nombre/display, "random" (cambia cada pocos segundos) o vacio = el mas cercano.
 local VH = _G.VoidHub
 local Services = VH.Services
@@ -349,6 +350,168 @@ end, function() stopLoop("spam") end), function(drawer)
     addToggleOption(drawer, "Enviar al chat GLOBAL del menu", S.TrollSpamGlobal, function(v) S.TrollSpamGlobal = v; saveConfig() end)
 end, false)
 
+-- ---------------------------------------------------------------- Haunt Tour
+default("TrollHauntDwell", 4); default("TrollHauntStyle", "Behind")
+local HAUNT_STYLES = { "Behind", "Front", "Above" }
+local function startHaunt()
+    startLoop("haunt", function(dt, st)
+        if not S.TrollHaunt then return end
+        local myHRP = hrpOf(LP.Character)
+        if not myHRP then return end
+        local now = os.clock()
+        if not good(st.p) or now - (st.t or 0) > (tonumber(S.TrollHauntDwell) or 4) then
+            local list = {}
+            for _, p in ipairs(Players:GetPlayers()) do
+                if good(p) and p ~= st.p then list[#list + 1] = p end
+            end
+            if #list == 0 then return end
+            st.p, st.t = list[math.random(1, #list)], now
+        end
+        local root = hrpOf(st.p.Character)
+        local look = flat(root.CFrame.LookVector)
+        local style = S.TrollHauntStyle
+        if style == "Front" then
+            local pos = root.Position + look * 3
+            hold(myHRP, CFrame.lookAt(pos, root.Position))
+        elseif style == "Above" then
+            local pos = root.Position + Vector3.new(0, 6, 0)
+            hold(myHRP, CFrame.lookAt(pos, root.Position))
+        else
+            local pos = root.Position - look * 2.5
+            hold(myHRP, CFrame.lookAt(pos, pos + look))
+        end
+    end, { noclip = true })
+end
+registerModule("Troll", "Haunt Tour", 740, 230, true, S.TrollHaunt, toggleModule("Haunt Tour", "TrollHaunt", startHaunt, function() stopLoop("haunt") end), function(drawer)
+    addDropdownOption(drawer, "Posicion", HAUNT_STYLES, table.find(HAUNT_STYLES, S.TrollHauntStyle) or 1, function(_, o) S.TrollHauntStyle = o; saveConfig() end)
+    addSliderOption(drawer, "Segundos con cada jugador", 1, 20, S.TrollHauntDwell, function(v) S.TrollHauntDwell = v; saveConfig() end)
+end, false)
+
+-- ---------------------------------------------------------------- Statue Pose
+local statue = { animate = nil, was = nil }
+local function statueStop()
+    stopLoop("statue")
+    local hum = humOf(LP.Character)
+    local animator = hum and hum:FindFirstChildOfClass("Animator")
+    if animator then
+        for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do pcall(function() tr:AdjustSpeed(1) end) end
+    end
+    if statue.animate and statue.animate.Parent then pcall(function() statue.animate.Disabled = statue.was end) end
+    statue.animate = nil
+end
+local function startStatue()
+    statueStop()
+    local c = LP.Character
+    local anim = c and c:FindFirstChild("Animate")
+    if anim and anim:IsA("LocalScript") then statue.animate, statue.was = anim, anim.Disabled; anim.Disabled = true end
+    startLoop("statue", function(dt, st)
+        st.t = (st.t or 0) + dt
+        if st.t < 0.1 then return end
+        st.t = 0
+        local hum = humOf(LP.Character)
+        local animator = hum and hum:FindFirstChildOfClass("Animator")
+        if not animator then return end
+        for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do pcall(function() tr:AdjustSpeed(0) end) end
+    end)
+end
+registerModule("Troll", "Statue Pose", 740, 260, true, S.TrollStatue, toggleModule("Statue Pose", "TrollStatue", startStatue, statueStop), function(drawer)
+    UI.addInfoRowOption(drawer, "Info", "Congela tu pose actual")
+end, false)
+
+-- ---------------------------------------------------------------- Fake Ragdoll
+local ragStates = {}
+local function ragStop()
+    stopLoop("ragdoll")
+    local hum = humOf(LP.Character)
+    if hum then
+        pcall(function() hum.PlatformStand = false end)
+        for st, was in pairs(ragStates) do pcall(function() hum:SetStateEnabled(st, was) end) end
+        pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+    end
+    ragStates = {}
+end
+local function startRagdoll()
+    ragStop()
+    local hum = humOf(LP.Character)
+    local hrp = hrpOf(LP.Character)
+    if not hum or not hrp then return end
+    for _, st in ipairs({ Enum.HumanoidStateType.GettingUp, Enum.HumanoidStateType.Running, Enum.HumanoidStateType.Landed }) do
+        ragStates[st] = hum:GetStateEnabled(st)
+        pcall(function() hum:SetStateEnabled(st, false) end)
+    end
+    pcall(function() hrp.AssemblyLinearVelocity = Vector3.new(math.random(-12, 12), 38, math.random(-12, 12)) end)
+    pcall(function() hrp.AssemblyAngularVelocity = Vector3.new(math.random(-8, 8), math.random(-8, 8), math.random(-8, 8)) end)
+    startLoop("ragdoll", function(dt, st)
+        local h = humOf(LP.Character)
+        if not h then return end
+        h.PlatformStand = true
+        pcall(function() h:ChangeState(Enum.HumanoidStateType.Ragdoll) end)
+    end)
+end
+registerModule("Troll", "Fake Ragdoll", 740, 290, true, S.TrollRagdoll, toggleModule("Fake Ragdoll", "TrollRagdoll", startRagdoll, ragStop), function(drawer)
+    UI.addInfoRowOption(drawer, "Info", "Quedas tirado; apaga para levantarte")
+end, false)
+
+-- ---------------------------------------------------------------- Resize Self
+default("TrollScaleH", 1); default("TrollScaleW", 1); default("TrollScaleD", 1); default("TrollScaleHead", 1)
+local SCALE_VALUES = { BodyHeightScale = "TrollScaleH", BodyWidthScale = "TrollScaleW", BodyDepthScale = "TrollScaleD", HeadScale = "TrollScaleHead" }
+local scaleOriginal = {}
+local function applyScales(restore)
+    local hum = humOf(LP.Character)
+    if not hum then return end
+    for name, key in pairs(SCALE_VALUES) do
+        local v = hum:FindFirstChild(name)
+        if v and v:IsA("NumberValue") then
+            if scaleOriginal[v] == nil then scaleOriginal[v] = v.Value end
+            v.Value = restore and scaleOriginal[v] or (tonumber(S[key]) or 1)
+        end
+    end
+end
+local function scaleStop()
+    stopLoop("scale")
+    applyScales(true)
+    scaleOriginal = setmetatable({}, { __mode = "k" })
+end
+local function startScale()
+    local hum = humOf(LP.Character)
+    if hum and not hum:FindFirstChild("BodyHeightScale") then
+        notify("Resize Self: solo funciona con personajes R15", RED)
+    end
+    startLoop("scale", function(dt, st)
+        st.t = (st.t or 99) + dt
+        if st.t < 0.4 then return end
+        st.t = 0
+        applyScales(false)
+    end)
+end
+registerModule("Troll", "Resize Self", 740, 320, true, S.TrollScale, toggleModule("Resize Self", "TrollScale", startScale, scaleStop), function(drawer)
+    addSliderOption(drawer, "Alto (x0.1)", 2, 60, math.floor(S.TrollScaleH * 10), function(v) S.TrollScaleH = v / 10; saveConfig() end)
+    addSliderOption(drawer, "Ancho (x0.1)", 2, 60, math.floor(S.TrollScaleW * 10), function(v) S.TrollScaleW = v / 10; saveConfig() end)
+    addSliderOption(drawer, "Profundidad (x0.1)", 2, 60, math.floor(S.TrollScaleD * 10), function(v) S.TrollScaleD = v / 10; saveConfig() end)
+    addSliderOption(drawer, "Cabeza (x0.1)", 2, 60, math.floor(S.TrollScaleHead * 10), function(v) S.TrollScaleHead = v / 10; saveConfig() end)
+end, false)
+
+-- ---------------------------------------------------------------- Sit / Jump spam
+default("TrollJitterMode", "Jump Spam"); default("TrollJitterRate", 0.25)
+local JITTER_MODES = { "Jump Spam", "Sit Spam", "Both" }
+local function startJitter()
+    startLoop("jitter", function(dt, st)
+        if not S.TrollJitter then return end
+        st.t = (st.t or 0) + dt
+        if st.t < (tonumber(S.TrollJitterRate) or 0.25) then return end
+        st.t = 0
+        local hum = humOf(LP.Character)
+        if not hum then return end
+        local mode = S.TrollJitterMode
+        if mode == "Jump Spam" or mode == "Both" then hum.Jump = true end
+        if mode == "Sit Spam" or mode == "Both" then hum.Sit = not hum.Sit end
+    end)
+end
+registerModule("Troll", "Sit / Jump Spam", 740, 350, true, S.TrollJitter, toggleModule("Sit / Jump Spam", "TrollJitter", startJitter, function() stopLoop("jitter"); local h = humOf(LP.Character); if h then pcall(function() h.Sit = false end) end end), function(drawer)
+    addDropdownOption(drawer, "Modo", JITTER_MODES, table.find(JITTER_MODES, S.TrollJitterMode) or 1, function(_, o) S.TrollJitterMode = o; saveConfig() end)
+    addSliderOption(drawer, "Intervalo (ms)", 60, 1000, math.floor(S.TrollJitterRate * 1000), function(v) S.TrollJitterRate = v / 1000; saveConfig() end)
+end, false)
+
 -- reanudar los que estaban activos al cargar
 if S.TrollOrbit then startOrbit() end
 if S.TrollStalk then startStalk() end
@@ -356,3 +519,8 @@ if S.TrollBlock then startBlock() end
 if S.TrollMimic then startMimic() end
 if S.TrollEmote then startEmotes() end
 if S.TrollSpam then startSpam() end
+if S.TrollHaunt then startHaunt() end
+if S.TrollStatue then startStatue() end
+if S.TrollRagdoll then startRagdoll() end
+if S.TrollScale then startScale() end
+if S.TrollJitter then startJitter() end

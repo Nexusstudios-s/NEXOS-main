@@ -137,11 +137,12 @@ function bridge.sendGlobal(message)
     message = trim(message)
     if message == "" then notify("Uso: g <mensaje>", RED); return end
     ensureHub(function()
-        local ok = _G.ChatHub_Send and _G.ChatHub_Send(message)
+        local ok, why = false, "hub"
+        if _G.ChatHub_Send then ok, why = _G.ChatHub_Send(message) end
         if ok then
             bridge.display(LP.Name, message, "Global")
         else
-            notify("No se pudo enviar al chat global", RED)
+            notify("Chat global: " .. tostring(why or "no se pudo enviar"), RED)
         end
     end)
 end
@@ -247,7 +248,43 @@ table.insert(conns, UserInputService.InputBegan:Connect(function(input)
     local kind, payload = parse(original)
     if not kind then return end
     tb.Text = "" -- vacia la caja ANTES de que el chat la envie: nadie ve tu comando
+    task.delay(0.03, function()
+        -- si el autocompletado de emojis rellena la caja justo despues, la volvemos a vaciar
+        if os.clock() - lastHandledAt < 0.25 and tb.Text ~= "" and parse(tb.Text) == nil and tb.Text:find("[^%w%s]") then
+            tb.Text = ""
+        end
+    end)
     handle(kind, payload, original)
+end))
+
+-- El chat de Roblox convierte ":palabra" en emojis (autocompletado). En cuanto escribes ":xd" le metemos
+-- un espacio (": xd") para que no salte el selector de emojis ni te cambie el texto.
+local watchConn
+local function isChatBox(tb)
+    if not tb then return false end
+    if tb.Name == "ChatBar" or tb:FindFirstAncestor("ExperienceChat") then return true end
+    local g = tb:FindFirstAncestor("Chat")
+    return g ~= nil and g:IsA("ScreenGui")
+end
+table.insert(conns, UserInputService.TextBoxFocused:Connect(function(tb)
+    if watchConn then pcall(function() watchConn:Disconnect() end); watchConn = nil end
+    if not isChatBox(tb) then return end
+    local busy = false
+    watchConn = tb:GetPropertyChangedSignal("Text"):Connect(function()
+        if busy or not S.ChatBridgeActive then return end
+        local gp = tostring(S.ChatBridgeGlobalPrefix or ":")
+        if #gp ~= 1 then return end
+        local t = tb.Text
+        if t:sub(1, 1) == gp and t:sub(2, 2):match("[%w]") and t:sub(3, 3):match("[%w]") then
+            busy = true
+            tb.Text = gp .. " " .. t:sub(2)
+            pcall(function() tb.CursorPosition = #tb.Text + 1 end)
+            busy = false
+        end
+    end)
+end))
+table.insert(conns, UserInputService.TextBoxFocusReleased:Connect(function()
+    if watchConn then pcall(function() watchConn:Disconnect() end); watchConn = nil end
 end))
 
 -- Respaldo: si el mensaje llego a salir (por orden de eventos), igual ejecuta el comando una vez
@@ -293,6 +330,7 @@ end)
 local function cleanup()
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     table.clear(conns)
+    if watchConn then pcall(function() watchConn:Disconnect() end); watchConn = nil end
     if chatCommand then pcall(function() chatCommand:Destroy() end); chatCommand = nil end
     if _G.ChatHub_SetMirror then pcall(_G.ChatHub_SetMirror, nil) end
     if VH.ChatBridge == bridge then VH.ChatBridge = nil end
