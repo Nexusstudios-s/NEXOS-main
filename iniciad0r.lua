@@ -787,6 +787,7 @@ local Modules = {
     "Modules/World/SaveCurrentLocation",
     "Modules/World/WarptoSavedLocation",
     "Modules/World/PlaceCheckpoints",
+    "Modules/World/PropSpawner",
     "Modules/World/DestroyKillbricks",
     "Modules/World/DestroySeats",
     "Modules/World/AntiVoidNet",
