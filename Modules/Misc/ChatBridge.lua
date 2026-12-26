@@ -339,14 +339,87 @@ local function handle(kind, payload, original)
     end
 end
 
+-- Caja de texto del chat de Roblox. Se reconoce por: ChatInputBarConfiguration.TextBox (la oficial del
+-- chat nuevo, tambien el de pestanas "Aqui / Amistades"), nombre ChatBar, ancestro ExperienceChat / Chat, o
+-- (ultimo recurso) texto de ayuda de chat dentro de CoreGui. Nunca la ventana propia "ChatRoom" de NexOs.
+local function isOwnGui(tb)
+    local node = tb
+    while node do
+        local n = node.Name
+        if n == "ChatRoom" or n:sub(1, 5) == "NexOs" or n:sub(1, 4) == "Void" then return true end
+        node = node.Parent
+    end
+    return false
+end
+
+local function isChatBox(tb)
+    if not tb or not tb:IsA("TextBox") or isOwnGui(tb) then return false end
+    if tb.Name == "ChatBar" then return true end
+    if TextChatService then
+        local ok, official = pcall(function() return TextChatService.ChatInputBarConfiguration.TextBox end)
+        if ok and official == tb then return true end
+    end
+    if tb:FindFirstAncestor("ExperienceChat") then return true end
+    local chatGui = tb:FindFirstAncestor("Chat")
+    if chatGui and chatGui:IsA("ScreenGui") then return true end
+    local ph = tostring(tb.PlaceholderText or ""):lower()
+    if (ph:find("chat", 1, true) or ph:find("/", 1, true)) and tb:IsDescendantOf(game:GetService("CoreGui")) then
+        return true
+    end
+    return false
+end
+
 local function focusedChatBox()
     local tb = UserInputService:GetFocusedTextBox()
-    if not tb then return nil end
-    if tb.Name == "ChatBar" then return tb end
-    if tb:FindFirstAncestor("ExperienceChat") then return tb end
-    local chatGui = tb:FindFirstAncestor("Chat")
-    if chatGui and chatGui:IsA("ScreenGui") then return tb end
+    if tb and isChatBox(tb) then return tb end
     return nil
+end
+
+-- INTERCEPCION PRINCIPAL: se engancha el envio del chat (TextChannel:SendAsync del chat nuevo y
+-- SayMessageRequest del chat clasico). Asi ":mensaje" / ";comando" se capturan al enviar, sin importar
+-- que UI de chat uses ni en que orden se procesen las teclas, y el mensaje NO llega al chat de Roblox.
+local hookActive = true
+local hookInstalled = false
+local function installSendHook()
+    if hookInstalled then return true end
+    if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then return false end
+    local old
+    local function hook(self, ...)
+        local method = getnamecallmethod()
+        if hookActive and S.ChatBridgeActive and (method == "SendAsync" or method == "FireServer")
+            and (type(checkcaller) ~= "function" or not checkcaller()) then
+            local msg = ...
+            local isSend = false
+            if method == "SendAsync" then
+                -- ClassName (propiedad) y no IsA(): llamar metodos dentro del hook pisaria el namecall actual
+                local ok, res = pcall(function() return typeof(self) == "Instance" and self.ClassName == "TextChannel" end)
+                isSend = ok and res == true
+            else
+                local ok, res = pcall(function() return typeof(self) == "Instance" and self.Name == "SayMessageRequest" end)
+                isSend = ok and res == true
+            end
+            if isSend and type(msg) == "string" then
+                local kind, payload = parse(msg)
+                if kind then
+                    local text = msg
+                    -- si el handler de teclas ya lo proceso hace un instante, solo se bloquea (sin duplicar)
+                    if not (text == lastHandledText and os.clock() - lastHandledAt < 1.5) then
+                        task.defer(handle, kind, payload, text)
+                    end
+                    return nil
+                end
+            end
+        end
+        return old(self, ...)
+    end
+    local ok, res = pcall(function()
+        old = hookmetamethod(game, "__namecall", type(newcclosure) == "function" and newcclosure(hook) or hook)
+    end)
+    hookInstalled = ok and old ~= nil
+    return hookInstalled
+end
+if installSendHook() then
+    table.insert(conns, { Disconnect = function() hookActive = false end })
 end
 
 table.insert(conns, UserInputService.InputBegan:Connect(function(input)
@@ -370,12 +443,6 @@ end))
 -- El chat de Roblox convierte ":palabra" en emojis (autocompletado). En cuanto escribes ":xd" le metemos
 -- un espacio (": xd") para que no salte el selector de emojis ni te cambie el texto.
 local watchConn
-local function isChatBox(tb)
-    if not tb then return false end
-    if tb.Name == "ChatBar" or tb:FindFirstAncestor("ExperienceChat") then return true end
-    local g = tb:FindFirstAncestor("Chat")
-    return g ~= nil and g:IsA("ScreenGui")
-end
 table.insert(conns, UserInputService.TextBoxFocused:Connect(function(tb)
     if watchConn then pcall(function() watchConn:Disconnect() end); watchConn = nil end
     if not isChatBox(tb) then return end
