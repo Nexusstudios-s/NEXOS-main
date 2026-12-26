@@ -127,6 +127,91 @@ local function tryLoadCachedFallback()
     return false
 end
 
+-- ============ Diagnostico: que esta fallando en el chat global ============
+local function notifyMsg(text, color)
+    local fn = VH.Utils and VH.Utils.notify
+    if fn then pcall(fn, text, color or Color3.fromRGB(110, 180, 225)) end
+end
+
+local function rawRequest(url, headers)
+    local reqFn = (syn and syn.request) or (http and http.request) or http_request or request
+    if not reqFn then return nil, "tu executor no tiene funcion request" end
+    local ok, res = pcall(reqFn, { Url = url, Method = "GET", Headers = headers or {}, Timeout = 12 })
+    if not ok or type(res) ~= "table" then return nil, tostring(res) end
+    local code
+    for _, k in ipairs({ "StatusCode", "Status", "status_code", "status" }) do
+        local n = tonumber(res[k])
+        if n and n >= 100 and n <= 599 then code = n; break end
+    end
+    return code, tostring(res.Body or res.body or "")
+end
+
+local function describeCode(code, body)
+    if code == 200 or code == 206 then return "OK" end
+    local snippet = (body or ""):sub(1, 110):gsub("%s+", " ")
+    if code == 401 or code == 403 then return "RECHAZADO (clave o politicas RLS) " .. snippet end
+    if code == 404 then return "NO EXISTE (ejecuta Supabase/supabase_setup.sql) " .. snippet end
+    if code == 402 then return "SIN CUOTA o proyecto pausado " .. snippet end
+    if code == nil then return "SIN RESPUESTA (el executor bloquea HTTP o no hay internet): " .. tostring(body) end
+    return "HTTP " .. code .. " " .. snippet
+end
+
+local function runDiagnostics()
+    task.spawn(function()
+        notifyMsg("Probando el chat global...")
+        local report, problems = {}, 0
+        local function add(line, bad)
+            table.insert(report, line)
+            if bad then problems += 1 end
+        end
+
+        -- 1) GitHub: de aqui se descarga el chat (siempre la version publicada en la rama main)
+        local code, body = rawRequest(REMOTE_URL .. "?t=" .. tostring(os.time()), { ["Cache-Control"] = "no-cache" })
+        local ghOk = code == 200 and #body > 100
+        add(ghOk and ("GitHub: OK (" .. #body .. " bytes descargados)") or ("GitHub: FALLA " .. describeCode(code, body)), not ghOk)
+        local source = ghOk and body or nil
+        if ghOk then
+            local hasBridge = body:find("ChatHub_Send", 1, true) ~= nil
+            add(hasBridge and "Version en GitHub: nueva (incluye el puente con el chat de Roblox)"
+                or "Version en GitHub: ANTIGUA. Sube tu Chathub.lua a la rama main de GitHub", not hasBridge)
+        end
+
+        -- 2) si GitHub no responde, intentar con la copia local
+        if not source and isfile and readfile then
+            for _, path in ipairs({ "CompatibleScripts/Chathub.lua", "NexOs/CompatibleScripts/Chathub.lua", CACHE_FILE }) do
+                if isfile(path) then
+                    local okRead, content = pcall(readfile, path)
+                    if okRead and type(content) == "string" and #content > 100 then source = content; break end
+                end
+            end
+        end
+
+        local url = source and source:match('SUPABASE_URL%s*=%s*"([^"]+)"')
+        local key = source and source:match('SUPABASE_KEY%s*=%s*"([^"]+)"')
+        if not (url and key) then
+            add("No encuentro la URL/clave de Supabase en el codigo del chat", true)
+        else
+            for _, path in ipairs({ "executor_chat?select=id&limit=1", "executor_sync?select=user_id&limit=1" }) do
+                local c, b = rawRequest(url .. "/rest/v1/" .. path, { apikey = key })
+                add(path:match("^[^?]+") .. ": " .. describeCode(c, b), not (c == 200 or c == 206))
+            end
+        end
+
+        warn("[NexOs ChatHub] Diagnostico:\n - " .. table.concat(report, "\n - "))
+        if problems == 0 then
+            notifyMsg("Chat global: todo OK (GitHub + Supabase). Si no ves mensajes, abre la pestana Global.", Color3.fromRGB(50, 195, 75))
+        else
+            for _, line in ipairs(report) do
+                if not line:find(": OK", 1, true) and not line:find("OK (", 1, true) and not line:find("nueva", 1, true) then
+                    notifyMsg("Chat: " .. line, Color3.fromRGB(218, 38, 38))
+                    break
+                end
+            end
+            notifyMsg("Diagnostico completo en la consola (F9)", Color3.fromRGB(224, 184, 107))
+        end
+    end)
+end
+
 local isLaunchingChat = false
 local function launchChatHub(forceReload)
     if forceReload then
@@ -149,7 +234,7 @@ local function launchChatHub(forceReload)
         end
     end
 
-    if LOCAL_FIRST then
+    if LOCAL_FIRST or S.ChatHubLocalFirst == true then
         if _G.ChatHub_Loaded and _G.ChatHub_SetVisible and not forceReload then
             _G.ChatHub_SetVisible(true)
             return
@@ -193,6 +278,8 @@ local function launchChatHub(forceReload)
                 task.spawn(fn)
                 isLaunchingChat = false
                 return
+            else
+                notifyMsg("El Chathub de GitHub tiene un error de sintaxis: usando copia local/cache", Color3.fromRGB(218, 38, 38))
             end
         end
 
@@ -235,5 +322,11 @@ end, function(drawer)
 
     UI.addButtonOption(drawer, "Force Reload Chat", function()
         launchChatHub(true)
+    end)
+    UI.addButtonOption(drawer, "Test connection (diagnose chat)", runDiagnostics)
+    UI.addToggleOption(drawer, "Prefer my local Chathub.lua (executor folder) over GitHub", S.ChatHubLocalFirst == true, function(v)
+        S.ChatHubLocalFirst = v
+        saveConfig()
+        notifyMsg(v and "Se usara tu Chathub.lua local si existe en la carpeta del executor" or "Se descargara siempre de GitHub (main)")
     end)
 end)

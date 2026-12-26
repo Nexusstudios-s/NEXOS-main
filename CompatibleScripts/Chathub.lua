@@ -693,6 +693,23 @@ local function sanitizeText(text)
     return clean
 end
 
+-- La tabla executor_chat solo acepta mensajes de 1 a 300 caracteres (supabase_setup.sql). Si se envia mas,
+-- Supabase responde HTTP 400 y el mensaje "no sale". Recortamos con seguridad (sin partir un caracter UTF-8).
+local function clipForDb(s, maxChars)
+    maxChars = maxChars or 300
+    s = tostring(s or "")
+    local chars = utf8 and utf8.len(s)
+    if chars then
+        if chars > maxChars then
+            local cut = utf8.offset(s, maxChars + 1)
+            if cut then s = string.sub(s, 1, cut - 1) end
+        end
+    elseif #s > maxChars then
+        s = string.sub(s, 1, maxChars)
+    end
+    return s
+end
+
 local function copyToClipboard(str)
     local fn = setclipboard or toclipboard or (Clipboard and Clipboard.set) or (syn and syn.write_clipboard)
     if fn then
@@ -1065,23 +1082,28 @@ end
 
 local ResizeHandle = Instance.new("TextButton")
 ResizeHandle.Name = "ResizeHandle"
-ResizeHandle.Size = UDim2.new(0, 14, 0, 14)
-ResizeHandle.Position = UDim2.new(1, -15, 1, -15)
+ResizeHandle.Size = UDim2.new(0, 22, 0, 22)               -- zona de agarre mas grande (tambien comoda en movil)
+ResizeHandle.Position = UDim2.new(1, -23, 1, -23)
 ResizeHandle.BackgroundTransparency = 1
 ResizeHandle.AutoButtonColor = false
 ResizeHandle.Text = ""
 ResizeHandle.ZIndex = 60
 ResizeHandle.Parent = WindowFrame
-for _, pt in ipairs({ {3,3},{5,5},{7,7}, {10,4},{10,7},{10,10}, {7,10},{4,10} }) do
+-- Agarre nuevo: 3 barras diagonales que se acortan hacia la esquina.
+-- Sigue siendo el mismo ResizeHandle con hijos Frame: el arrastre, el hover y el color del tema funcionan igual.
+for _, bar in ipairs({ { c = 11, len = 17 }, { c = 14, len = 11 }, { c = 17, len = 5 } }) do
     local sq = Instance.new("Frame")
     sq.Name = "ResizeDot"
-    sq.Size = UDim2.new(0, 2, 0, 2)
-    sq.Position = UDim2.new(0, pt[1], 0, pt[2])
+    sq.AnchorPoint = Vector2.new(0.5, 0.5)
+    sq.Size = UDim2.new(0, bar.len, 0, 2)
+    sq.Position = UDim2.new(0, bar.c, 0, bar.c)
+    sq.Rotation = -45
     sq.BackgroundColor3 = Color3.fromRGB(120, 125, 134)
     sq.BackgroundTransparency = 0.2
     sq.BorderSizePixel = 0
     sq.ZIndex = 61
     sq.Parent = ResizeHandle
+    Instance.new("UICorner", sq).CornerRadius = UDim.new(1, 0)
 end
 
 local TitleBar = Instance.new("Frame")
@@ -3957,13 +3979,36 @@ function Net.history()
     end)
 end
 
+-- Traduce el motivo tecnico de Net.call a algo que se entienda, y avisa en pantalla (antes fallaba en silencio).
+function Net.explain(reason)
+    reason = tostring(reason or "")
+    local code = tonumber(reason:match("HTTP (%d+)"))
+    if code == 400 then return "Mensaje rechazado por Supabase (maximo 300 caracteres o formato invalido)"
+    elseif code == 401 or code == 403 then return "Supabase rechazo el permiso: revisa la clave y ejecuta Supabase/supabase_setup.sql"
+    elseif code == 404 then return "Falta la tabla del chat en Supabase: ejecuta Supabase/supabase_setup.sql"
+    elseif code == 402 then return "Supabase sin cuota o proyecto pausado (Dashboard > Restore project)"
+    elseif code == 429 then return "Demasiadas peticiones, espera un momento"
+    elseif code and code >= 500 then return "Supabase no responde (HTTP " .. code .. ")"
+    elseif reason == "transport failure" then return "Sin respuesta: tu executor bloquea HTTP a supabase.co o no hay internet"
+    elseif reason == "retry later" then return "Reintentando la conexion, prueba de nuevo en unos segundos"
+    end
+    return "Error del chat: " .. reason
+end
+local lastErrorToastAt = -math.huge
+function Net.reportError(reason)
+    if reason == "closed" then return end
+    if os.clock() - lastErrorToastAt < 20 then return end
+    lastErrorToastAt = os.clock()
+    showToast(Net.explain(reason), HubTheme.red)
+end
+
 sendChatMessage = function(text)
     if not running or not Net.channel() then return end
     if activeReply and activeReply.username then
         text = string.format("[reply:@%s:%s] %s", activeReply.username, activeReply.snippet, text)
         cancelReplying()
     end
-    local cleanMsg = sanitizeText(text)
+    local cleanMsg = clipForDb(sanitizeText(text))
     if cleanMsg == "" then return end
     if tick() - lastChatTime < 0.6 then
         showToast("Sending too fast, please wait...", HubTheme.red)
@@ -3979,10 +4024,11 @@ sendChatMessage = function(text)
     if currentTab == "server" then targetPayload.job_id = JobId end
 
     local channel=currentTab
+    Net.blocked.executor_chat=nil -- una accion manual reintenta ya, sin esperar el backoff
     Net.spawn(function()
         local ok,reason=Net.call("POST","executor_chat",targetPayload,"return=minimal")
         if not running then return end
-        if not ok then showToast("Send failed: "..reason,HubTheme.red)
+        if not ok then showToast(Net.explain(reason),HubTheme.red)
         elseif channel==currentTab then fetchChat(true) end
     end)
 end
@@ -4007,8 +4053,12 @@ fetchChat = function(force)
         local ok=pcall(function()
             local filter=name=="global" and "job_id=is.null" or "job_id=eq."..HttpService:UrlEncode(JobId)
             local order=channel.lastChatId and ("&id=gt."..channel.lastChatId.."&order=id.asc") or "&order=id.desc"
-            local batch=Net.call("GET","executor_chat?select=id,username,message,created_at&"..filter..order.."&limit=25")
-            if not batch or #batch==0 or not running then return end
+            local batch,failWhy=Net.call("GET","executor_chat?select=id,username,message,created_at&"..filter..order.."&limit=25")
+            if not batch then
+                if failWhy and failWhy~="retry later" then Net.reportError(failWhy) end
+                return
+            end
+            if #batch==0 or not running then return end
             local initial=not channel.lastChatId
             for i=1,#batch do
                 local msg=batch[initial and #batch+1-i or i]
@@ -4483,6 +4533,7 @@ function Net.refreshVisibleTab()
             end
             if fetchUsers then fetchUsers(true) end
         elseif currentTab == "server" or currentTab == "global" then
+            Net.blocked.executor_chat = nil -- al abrir/cambiar de pestana se reintenta aunque hubiera un fallo previo
             refreshChatUI(Net.channel().messages, cachedAdminPool)
             if fetchChat then fetchChat(true) end
         elseif currentTab == "history" then
@@ -4502,15 +4553,16 @@ ScreenGui:GetPropertyChangedSignal("Enabled"):Connect(Net.refreshVisibleTab)
 _G.ChatHub_Send = function(text)
     if not running or type(text) ~= "string" then return false, "hub" end
     -- Siempre al chat GLOBAL, sin importar en que pestana este el menu (users, server, history...)
-    local clean = sanitizeText(text)
+    local clean = clipForDb(sanitizeText(text))
     if clean == "" then return false, "mensaje vacio" end
     if tick() - lastChatTime < 0.6 then return false, "muy rapido, espera un momento" end
     lastChatTime = tick()
+    Net.blocked.executor_chat = nil
     Net.spawn(function()
         local ok, reason = Net.call("POST", "executor_chat", { username = Username, message = clean }, "return=minimal")
         if not running then return end
         if not ok then
-            showToast("Send failed: " .. tostring(reason), HubTheme.red)
+            showToast(Net.explain(reason), HubTheme.red)
         elseif currentTab == "global" then
             fetchChat(true)
         end

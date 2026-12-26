@@ -17,6 +17,7 @@ local Players = Services.Players
 local UserInputService = Services.UserInputService
 local TextChatService = Services.TextChatService
 local StarterGui = game:GetService("StarterGui")
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LP = Services.LP
 
@@ -110,6 +111,108 @@ function bridge.say(message)
 end
 
 ----------------------------------------------------------------------
+-- Envio DIRECTO al chat global (sin depender de que el Chathub de GitHub este actualizado)
+-- Usa la misma tabla (executor_chat) y las mismas claves publicas que CompatibleScripts/Chathub.lua.
+----------------------------------------------------------------------
+local SUPABASE_URL = "https://pokoeanuojxpuaujnmzh.supabase.co"
+local SUPABASE_KEY = "sb_publishable_0GpwqGwukNbNYKhVkZupeg_1Df5frWm"
+
+local function httpRequest(args)
+    local fn = (syn and syn.request) or (http and http.request) or http_request or request
+    if not fn then return nil, "tu executor no tiene funcion request" end
+    local ok, res = pcall(fn, args)
+    if not ok or type(res) ~= "table" then return nil, "sin respuesta" end
+    local code
+    for _, k in ipairs({ "StatusCode", "Status", "status_code", "status" }) do
+        local n = tonumber(res[k])
+        if n and n >= 100 and n <= 599 then code = n; break end
+    end
+    return code, tostring(res.Body or res.body or "")
+end
+
+local function explainHttp(code)
+    if code == nil then return "sin respuesta: tu executor bloquea HTTP o no hay internet" end
+    if code == 400 then return "Supabase rechazo el mensaje (max 300 caracteres)" end
+    if code == 401 or code == 403 then return "Supabase rechazo el permiso (clave/politicas RLS: ejecuta supabase_setup.sql)" end
+    if code == 404 then return "falta la tabla executor_chat (ejecuta supabase_setup.sql)" end
+    if code == 402 then return "Supabase sin cuota o proyecto pausado" end
+    if code == 429 then return "demasiadas peticiones, espera un momento" end
+    return "HTTP " .. tostring(code)
+end
+
+local function clip300(s)
+    s = tostring(s or ""):gsub("<[^>]*>", "")
+    local len = utf8.len(s)
+    if len and len > 300 then
+        local cut = utf8.offset(s, 301)
+        if cut then s = s:sub(1, cut - 1) end
+    elseif not len and #s > 300 then
+        s = s:sub(1, 300)
+    end
+    return s
+end
+
+local lastDirectSend = -math.huge
+function bridge.directSend(message)
+    message = clip300(trim(message))
+    if message == "" then return false, "mensaje vacio" end
+    if os.clock() - lastDirectSend < 0.6 then return false, "muy rapido, espera un momento" end
+    lastDirectSend = os.clock()
+    local filter = _G.BetterFilter
+    if filter and type(filter.Censor) == "function" then
+        local okCensor, censored = pcall(filter.Censor, message)
+        if okCensor and type(censored) == "string" then message = censored end
+    end
+    local code = httpRequest({
+        Url = SUPABASE_URL .. "/rest/v1/executor_chat",
+        Method = "POST",
+        Headers = { apikey = SUPABASE_KEY, ["Content-Type"] = "application/json", Prefer = "return=minimal" },
+        Body = HttpService:JSONEncode({ username = LP.Name, message = message }),
+        Timeout = 12,
+    })
+    if code and code >= 200 and code < 300 then return true end
+    return false, explainHttp(code)
+end
+
+local directMirrorToken = 0
+local function startDirectMirror()
+    directMirrorToken += 1
+    local token = directMirrorToken
+    task.spawn(function()
+        local lastId
+        while token == directMirrorToken and S.ChatBridgeMirror and not _G.ChatHub_SetMirror do
+            local order = lastId and ("&id=gt." .. lastId .. "&order=id.asc") or "&order=id.desc"
+            local code, body = httpRequest({
+                Url = SUPABASE_URL .. "/rest/v1/executor_chat?select=id,username,message,created_at&job_id=is.null" .. order .. "&limit=20",
+                Method = "GET",
+                Headers = { apikey = SUPABASE_KEY },
+                Timeout = 12,
+            })
+            if code == 200 then
+                local ok, batch = pcall(HttpService.JSONDecode, HttpService, body)
+                if ok and type(batch) == "table" then
+                    if not lastId then
+                        lastId = 0
+                        for _, m in ipairs(batch) do lastId = math.max(lastId, tonumber(m.id) or 0) end -- primera vez: no repetir historial
+                    else
+                        for _, m in ipairs(batch) do
+                            local id = tonumber(m.id)
+                            if id and id > lastId then
+                                lastId = id
+                                if m.username ~= LP.Name and type(m.message) == "string" then
+                                    bridge.display(tostring(m.username or "?"), m.message, "Global")
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            task.wait(4)
+        end
+    end)
+end
+
+----------------------------------------------------------------------
 -- Chat global (Chathub)
 ----------------------------------------------------------------------
 local function ensureHub(callback)
@@ -136,9 +239,13 @@ end
 function bridge.sendGlobal(message)
     message = trim(message)
     if message == "" then notify("Uso: g <mensaje>", RED); return end
-    ensureHub(function()
-        local ok, why = false, "hub"
-        if _G.ChatHub_Send then ok, why = _G.ChatHub_Send(message) end
+    task.spawn(function()
+        local ok, why
+        if _G.ChatHub_Send then
+            ok, why = _G.ChatHub_Send(message)           -- el Chathub tambien lo muestra en su ventana
+        else
+            ok, why = bridge.directSend(message)         -- Chathub no cargado / version antigua: directo a Supabase
+        end
         if ok then
             bridge.display(LP.Name, message, "Global")
         else
@@ -149,7 +256,12 @@ end
 
 local mirrorWatch = nil
 local function applyMirror()
-    if not _G.ChatHub_SetMirror then return end
+    if not _G.ChatHub_SetMirror then
+        -- sin Chathub (o version antigua): el propio puente consulta el chat global
+        if S.ChatBridgeMirror then startDirectMirror() else directMirrorToken += 1 end
+        return
+    end
+    directMirrorToken += 1 -- el Chathub se encarga: detener el espejo directo
     if S.ChatBridgeMirror then
         _G.ChatHub_SetMirror(function(m)
             bridge.display(m.username or "?", m.message or "", "Global")
@@ -163,10 +275,8 @@ function bridge.setMirror(on)
     S.ChatBridgeMirror = on == true
     saveConfig()
     if on then
-        ensureHub(function()
-            applyMirror()
-            notify("Espejo del chat global: ON", GREEN)
-        end)
+        applyMirror()
+        notify("Espejo del chat global: ON", GREEN)
     else
         applyMirror()
         notify("Espejo del chat global: OFF", GRAY)
@@ -177,7 +287,7 @@ function bridge.setGlobalMode(on)
     S.ChatBridgeGlobalMode = on == true
     saveConfig()
     if on then
-        ensureHub(function() notify("Modo global ON: lo que escribas en el chat de Roblox va al chat global", GREEN) end)
+        notify("Modo global ON: lo que escribas en el chat de Roblox va al chat global", GREEN)
     else
         notify("Modo global OFF", GRAY)
     end
@@ -328,6 +438,7 @@ task.spawn(function()
 end)
 
 local function cleanup()
+    directMirrorToken += 1
     for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
     table.clear(conns)
     if watchConn then pcall(function() watchConn:Disconnect() end); watchConn = nil end
@@ -367,5 +478,5 @@ end, function(drawer)
 end, false)
 
 if S.ChatBridgeMirror then
-    task.spawn(function() ensureHub(applyMirror) end)
+    task.defer(applyMirror)
 end
