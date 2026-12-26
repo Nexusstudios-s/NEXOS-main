@@ -34,6 +34,7 @@ default("ChatBridgePrefix", ";")
 default("ChatBridgeMirror", false)
 default("ChatBridgeGlobalPrefix", ":")
 default("ChatBridgeGlobalMode", false)
+default("ChatBridgeCopyAll", false) -- copia (sin reemplazar) todo lo que mandes en el chat normal hacia el global
 
 local GREEN = Color3.fromRGB(50, 195, 75)
 local RED = Color3.fromRGB(218, 38, 38)
@@ -464,13 +465,22 @@ table.insert(conns, UserInputService.TextBoxFocusReleased:Connect(function()
     if watchConn then pcall(function() watchConn:Disconnect() end); watchConn = nil end
 end))
 
--- Respaldo: si el mensaje llego a salir (por orden de eventos), igual ejecuta el comando una vez
+-- Respaldo: si el mensaje llego a salir igual (por ejemplo porque tu executor no soporta
+-- hookmetamethod/getnamecallmethod y la interceptacion por Enter no llego a tiempo),
+-- igual se ejecuta el comando o se manda al global una vez. Ojo: en ese caso el texto
+-- (ej. ": xd") ya quedo visible en el chat normal porque no se pudo bloquear a tiempo.
 if LP then
     table.insert(conns, LP.Chatted:Connect(function(message)
         if not S.ChatBridgeActive then return end
         if message == lastHandledText and os.clock() - lastHandledAt < 2 then return end
         local kind, payload = parse(message)
-        if kind == "cmd" then handle(kind, payload, message) end
+        if kind == "cmd" or kind == "global" then
+            handle(kind, payload, message)
+        elseif S.ChatBridgeCopyAll then
+            -- "Copiar todo": el mensaje se mando normal (no se toca ni se bloquea) y
+            -- ademas se copia tal cual al chat global del menu.
+            bridge.sendGlobal(message)
+        end
     end))
 end
 
@@ -537,6 +547,11 @@ end, function(drawer)
     pfx.Set(S.ChatBridgePrefix or ";")
     addToggleOption(drawer, "Espejo: chat global -> chat de Roblox", S.ChatBridgeMirror, function(v) bridge.setMirror(v) end)
     addToggleOption(drawer, "Modo global (todo lo que escribas va al global)", S.ChatBridgeGlobalMode, function(v) bridge.setGlobalMode(v) end)
+    addToggleOption(drawer, "Copiar todo al global (sin dejar de mandarlo al chat normal)", S.ChatBridgeCopyAll, function(v)
+        S.ChatBridgeCopyAll = v == true
+        saveConfig()
+        notify("Copiar todo al global: " .. (v and "ON" or "OFF"), v and GREEN or GRAY)
+    end)
     addButtonOption(drawer, "Ayuda de comandos en el chat", function()
         bridge.info("Escribe :mensaje en el chat de Roblox para mandarlo al chat global del menu (sin los dos puntos va normal al juego).")
         bridge.info("Comandos: ;fly, ;ws 50, ;tp nombre, /nx comando. ;g mensaje tambien envia al global.")
