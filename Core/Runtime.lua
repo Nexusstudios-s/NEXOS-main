@@ -2711,125 +2711,154 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         end
     end
 
-    local function createNexOsNetworkTag(head, userData)
-        local accent = (userData.is_admin == true and Color3.fromRGB(255, 205, 82))
-            or (userData.is_sub_admin == true and Color3.fromRGB(255, 145, 95))
-            or (State.currentThemeColor or Color3.fromRGB(80, 205, 225))
+    -- ===== Tag NexOs v3 (premium) =====
+    -- Usuario: cristal oscuro con borde de degradado que gira, logo en anillo con punto online, chip EXECUTOR y brillo que barre.
+    -- Admin / Sub-admin: dorado/amarillo con insignia, brillo pulsante, destellos y barrido de luz mas intenso.
+    local function nexTagPalette(userData)
+        local theme = State.currentThemeColor or Color3.fromRGB(80, 205, 225)
+        if userData.is_admin == true then
+            return {rank = "admin", a = Color3.fromRGB(255, 208, 64), b = Color3.fromRGB(255, 242, 170), c = Color3.fromRGB(196, 128, 8),
+                bg1 = Color3.fromRGB(52, 38, 10), bg2 = Color3.fromRGB(13, 9, 2), badge = "👑 ADMIN", badgeW = 62}
+        elseif userData.is_sub_admin == true then
+            return {rank = "mod", a = Color3.fromRGB(255, 186, 52), b = Color3.fromRGB(255, 228, 140), c = Color3.fromRGB(205, 118, 0),
+                bg1 = Color3.fromRGB(44, 30, 8), bg2 = Color3.fromRGB(12, 8, 2), badge = "🛡 SUB-ADMIN", badgeW = 86}
+        end
+        return {rank = nil, a = theme, b = theme:Lerp(Color3.new(1, 1, 1), 0.55), c = theme:Lerp(Color3.new(0, 0, 0), 0.45),
+            bg1 = Color3.fromRGB(26, 38, 56), bg2 = Color3.fromRGB(6, 10, 18)}
+    end
+
+    local function nexTagKey(userData)
+        return table.concat({tostring(userData.is_admin == true), tostring(userData.is_sub_admin == true)}, "/")
+    end
+
+    local function createNexOsNetworkTag(head, userData, nameOverride)
+        local pal = nexTagPalette(userData)
+        local rank = pal.rank
+        local TS = game:GetService("TweenService")
         local executor = type(userData.executor) == "string" and userData.executor ~= ""
             and userData.executor:sub(1, 22) or "NEXOS USER"
 
+        local W, H = rank and 248 or 218, rank and 66 or 58
         local bill = Instance.new("BillboardGui")
-        bill.Name = "NetworkUserTag"
+        bill.Name = nameOverride or "NetworkUserTag"
+        bill:SetAttribute("NexKey", nexTagKey(userData))
         bill.Adornee = head
-        bill.Size = UDim2.fromOffset(190, 52)
-        bill.StudsOffsetWorldSpace = Vector3.new(0, 3.35, 0)
+        bill.Size = UDim2.fromOffset(W, H)
+        bill.StudsOffsetWorldSpace = Vector3.new(0, rank and 3.75 or 3.5, 0)
         bill.MaxDistance = networkTagDistance()
         bill.AlwaysOnTop = true
         bill.LightInfluence = 0
         bill.ResetOnSpawn = false
 
-        local card = Instance.new("Frame")
-        card.Name = "NexOsCard"
-        card.Size = UDim2.fromScale(1, 1)
-        card.BackgroundColor3 = Color3.fromRGB(9, 15, 25)
-        card.BackgroundTransparency = 0.12
-        card.BorderSizePixel = 0
-        card.Parent = bill
-        local corner = Instance.new("UICorner")
-        corner.CornerRadius = UDim.new(0, 10)
-        corner.Parent = card
+        local function mk(class, props, parent)
+            local o = Instance.new(class)
+            for k, v in pairs(props) do o[k] = v end
+            o.Parent = parent
+            return o
+        end
+        local function loop(inst, info, goal)
+            pcall(function() TS:Create(inst, TweenInfo.new(info[1], info[2] or Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, info[3] ~= false), goal):Play() end)
+        end
 
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = accent
-        stroke.Thickness = 1.5
-        stroke.Transparency = 0.12
-        stroke.Parent = card
+        local card = mk("Frame", {
+            Name = "NexOsCard", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1),
+            BackgroundTransparency = 0.06, BorderSizePixel = 0, ClipsDescendants = true,
+        }, bill)
+        mk("UICorner", {CornerRadius = UDim.new(0, 15)}, card)
+        mk("UIGradient", {Rotation = 100, Color = ColorSequence.new(pal.bg1, pal.bg2)}, card)
+        local scale = mk("UIScale", {Scale = 0.82}, card)
+        pcall(function() TS:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = 1}):Play() end)
 
-        local gradient = Instance.new("UIGradient")
-        gradient.Rotation = 90
-        gradient.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(29, 43, 61)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(7, 11, 19))
-        })
-        gradient.Parent = card
+        -- borde con degradado que gira lento
+        local stroke = mk("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = rank and 2 or 1.6, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, card)
+        local sg = mk("UIGradient", {Rotation = 0, Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, pal.a), ColorSequenceKeypoint.new(0.35, pal.b),
+            ColorSequenceKeypoint.new(0.65, pal.c), ColorSequenceKeypoint.new(1, pal.a)})}, stroke)
+        pcall(function() TS:Create(sg, TweenInfo.new(rank and 3.5 or 6, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), {Rotation = 360}):Play() end)
 
-        local accentBar = Instance.new("Frame")
-        accentBar.Name = "AccentBar"
-        accentBar.Size = UDim2.new(0, 3, 1, -14)
-        accentBar.Position = UDim2.fromOffset(7, 7)
-        accentBar.BackgroundColor3 = accent
-        accentBar.BorderSizePixel = 0
-        accentBar.Parent = card
-        local barCorner = Instance.new("UICorner")
-        barCorner.CornerRadius = UDim.new(1, 0)
-        barCorner.Parent = accentBar
+        -- resplandor pulsante (solo rangos)
+        if rank then
+            local glow = mk("UIStroke", {Color = pal.a, Thickness = 4.5, Transparency = 0.72, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, card)
+            loop(glow, {1.2}, {Transparency = 0.93})
+        end
 
-        -- Logo real de NEXOS (pingüino con corona).
-        -- Se busca tanto en la carpeta de assets del proyecto como en la raíz
-        -- del executor, para tolerar distintas ubicaciones de instalación.
-        local logo = Instance.new("ImageLabel")
-        logo.Name = "Logo"
-        logo.Size = UDim2.fromOffset(34, 34)
-        logo.Position = UDim2.fromOffset(10, 9)
-        logo.BackgroundTransparency = 1
-        logo.BorderSizePixel = 0
-        logo.Image = ""
-        logo.ImageColor3 = Color3.new(1, 1, 1)
-        logo.ScaleType = Enum.ScaleType.Fit
-        logo.Parent = card
-
-        local mono = Instance.new("TextLabel")
-        mono.Name = "LogoFallback"
-        mono.BackgroundTransparency = 1
-        mono.Size = UDim2.fromOffset(34, 34)
-        mono.Position = UDim2.fromOffset(10, 9)
-        mono.Font = Enum.Font.GothamBlack
-        mono.Text = "N"
-        mono.TextSize = 26
-        mono.TextColor3 = accent
-        mono.Visible = false
-        mono.Parent = card
+        -- logo en anillo + punto online
+        local ring = mk("Frame", {Name = "LogoRing", Size = UDim2.fromOffset(42, 42), Position = UDim2.new(0, 10, 0.5, -21),
+            BackgroundColor3 = Color3.fromRGB(8, 11, 18), BorderSizePixel = 0}, card)
+        mk("UICorner", {CornerRadius = UDim.new(1, 0)}, ring)
+        local rs = mk("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = 1.8}, ring)
+        local rg = mk("UIGradient", {Rotation = 45, Color = ColorSequence.new(pal.b, pal.c)}, rs)
+        local logo = mk("ImageLabel", {Name = "Logo", Size = UDim2.fromOffset(32, 32), Position = UDim2.fromOffset(5, 5),
+            BackgroundTransparency = 1, BorderSizePixel = 0, Image = "", ScaleType = Enum.ScaleType.Fit}, ring)
+        local mono = mk("TextLabel", {Name = "LogoFallback", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+            Font = Enum.Font.GothamBlack, Text = "N", TextSize = 24, TextColor3 = pal.a, Visible = false}, ring)
         VH.applyNexOsLogo(logo, mono)
+        local dot = mk("Frame", {Name = "OnlineDot", Size = UDim2.fromOffset(11, 11), Position = UDim2.new(1, -9, 1, -9),
+            BackgroundColor3 = Color3.fromRGB(70, 230, 150), BorderSizePixel = 0}, ring)
+        mk("UICorner", {CornerRadius = UDim.new(1, 0)}, dot)
+        mk("UIStroke", {Color = Color3.fromRGB(8, 11, 18), Thickness = 2}, dot)
+        loop(dot, {1.0}, {BackgroundColor3 = Color3.fromRGB(150, 255, 200)})
 
-        local title = Instance.new("TextLabel")
-        title.Name = "Brand"
-        title.BackgroundTransparency = 1
-        title.Position = UDim2.fromOffset(48, 7)
-        title.Size = UDim2.new(1, -56, 0, 21)
-        title.Font = Enum.Font.GothamBlack
-        title.Text = "NEXOS"
-        title.TextSize = 14
-        title.TextColor3 = Color3.fromRGB(245, 250, 255)
-        title.TextXAlignment = Enum.TextXAlignment.Left
-        title.Parent = card
+        -- titulo con degradado
+        local title = mk("TextLabel", {Name = "Brand", BackgroundTransparency = 1, Position = UDim2.fromOffset(62, rank and 9 or 8),
+            Size = UDim2.fromOffset(80, 22), Font = Enum.Font.GothamBlack, Text = "NEXOS", TextSize = 18,
+            TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left}, card)
+        mk("UIGradient", {Color = ColorSequence.new(Color3.new(1, 1, 1), pal.b)}, title)
 
-        local sub = Instance.new("TextLabel")
-        sub.Name = "Executor"
-        sub.BackgroundTransparency = 1
-        sub.Position = UDim2.fromOffset(48, 28)
-        sub.Size = UDim2.new(1, -56, 0, 16)
-        sub.Font = Enum.Font.GothamMedium
-        sub.Text = "EXECUTOR  •  " .. executor
-        sub.TextSize = 9
-        sub.TextColor3 = Color3.fromRGB(158, 190, 207)
-        sub.TextXAlignment = Enum.TextXAlignment.Left
-        sub.TextTruncate = Enum.TextTruncate.AtEnd
-        sub.Parent = card
+        -- insignia de rango
+        if rank then
+            local badge = mk("Frame", {Name = "RankBadge", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 10),
+                Size = UDim2.fromOffset(pal.badgeW, 18), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0}, card)
+            mk("UICorner", {CornerRadius = UDim.new(1, 0)}, badge)
+            mk("UIGradient", {Rotation = 20, Color = ColorSequence.new(pal.b, pal.a, pal.c)}, badge)
+            mk("TextLabel", {BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Font = Enum.Font.GothamBlack,
+                Text = pal.badge, TextSize = 9, TextColor3 = Color3.fromRGB(38, 24, 0)}, badge)
+        end
 
-        local status = Instance.new("Frame")
-        status.Name = "OnlineDot"
-        status.Size = UDim2.fromOffset(6, 6)
-        status.Position = UDim2.new(1, -13, 0, 10)
-        status.BackgroundColor3 = Color3.fromRGB(75, 225, 155)
-        status.BorderSizePixel = 0
-        status.Parent = card
-        local statusCorner = Instance.new("UICorner")
-        statusCorner.CornerRadius = UDim.new(1, 0)
-        statusCorner.Parent = status
+        -- chip EXECUTOR + nombre
+        local chip = mk("Frame", {Name = "Chip", Position = UDim2.fromOffset(62, rank and 37 or 34), Size = UDim2.fromOffset(54, 16),
+            BackgroundColor3 = pal.a, BackgroundTransparency = 0.82, BorderSizePixel = 0}, card)
+        mk("UICorner", {CornerRadius = UDim.new(1, 0)}, chip)
+        mk("UIStroke", {Color = pal.a, Thickness = 1, Transparency = 0.55}, chip)
+        mk("TextLabel", {BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Font = Enum.Font.GothamBold,
+            Text = "EXECUTOR", TextSize = 8, TextColor3 = pal.b}, chip)
+        mk("TextLabel", {Name = "Executor", BackgroundTransparency = 1, Position = UDim2.fromOffset(122, rank and 37 or 34),
+            Size = UDim2.new(1, -132, 0, 16), Font = Enum.Font.GothamBold, Text = executor, TextSize = 11,
+            TextColor3 = Color3.fromRGB(222, 230, 242), TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd}, card)
+
+        -- destellos (solo rangos)
+        if rank then
+            local spots = {{0.52, 0.16, 0}, {0.86, 0.62, 0.7}, {0.30, 0.82, 1.3}}
+            for _, sp in ipairs(spots) do
+                local star = mk("TextLabel", {BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(sp[1], sp[2]), Size = UDim2.fromOffset(12, 12), Font = Enum.Font.GothamBlack,
+                    Text = "✦", TextSize = 11, TextColor3 = pal.b, TextTransparency = 1}, card)
+                task.delay(sp[3], function()
+                    if star.Parent then loop(star, {1.1}, {TextTransparency = 0.05}) end
+                end)
+            end
+        end
+
+        -- barrido de brillo
+        local shine = mk("Frame", {Name = "Shine", Size = UDim2.new(0, 46, 1.8, 0), Position = UDim2.new(0, -70, -0.4, 0),
+            BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Rotation = 18, ZIndex = 5}, card)
+        mk("UIGradient", {Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, rank and 0.62 or 0.8), NumberSequenceKeypoint.new(1, 1)})}, shine)
+        task.spawn(function()
+            task.wait(math.random() * 2)
+            while bill.Parent and shine.Parent do
+                shine.Position = UDim2.new(0, -70, -0.4, 0)
+                pcall(function() TS:Create(shine, TweenInfo.new(1.1, Enum.EasingStyle.Quad), {Position = UDim2.new(1, 30, -0.4, 0)}):Play() end)
+                task.wait(rank and 3.2 or 4.8)
+            end
+        end)
 
         bill.Parent = head
         return bill
     end
+    VH.createNexOsNetworkTag = createNexOsNetworkTag
 
     VH.clearNetworkTags = function()
         for username, bill in pairs(networkTagsPool) do
@@ -2880,7 +2909,7 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
             if head then
                 hideDefaultPlayerName(username, character)
                 local bill = networkTagsPool[username]
-                if not bill or bill.Parent ~= head then
+                if not bill or bill.Parent ~= head or bill:GetAttribute("NexKey") ~= nexTagKey(userData) then
                     if bill then pcall(function() bill:Destroy() end) end
                     bill = createNexOsNetworkTag(head, userData)
                     networkTagsPool[username] = bill
@@ -2890,7 +2919,7 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
                     if sub then
                         local executor = type(userData.executor) == "string" and userData.executor ~= ""
                             and userData.executor:sub(1, 22) or "NEXOS USER"
-                        sub.Text = "EXECUTOR  •  " .. executor
+                        sub.Text = executor
                     end
                 end
             end
@@ -2908,6 +2937,53 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
     end
     VH.forceRefreshNetworkUsers = runNetworkTagsSync
     VH.runNetworkTagsSync = runNetworkTagsSync
+
+    -- El tag se dibuja sobre la cabeza (Head). Al morir/reaparecer el personaje es OTRA cabeza y antes el tag solo
+    -- volvia en la siguiente consulta de presencia (podia tardar o no llegar). Ahora se repara al instante:
+    --  1) cuando un jugador genera personaje nuevo, 2) un vigilante liviano cada 1 s (solo lee la cache local).
+    do
+        local resyncQueued = false
+        local function resyncSoon(delay)
+            if resyncQueued then return end
+            resyncQueued = true
+            task.delay(delay or 0.15, function()
+                resyncQueued = false
+                if State.uiRunning and S.NetworkTags and S.EulaAccepted and VH.runNetworkTagsSync then
+                    pcall(VH.runNetworkTagsSync)
+                end
+            end)
+        end
+        local function hookPlayer(p)
+            if p == LP then return end
+            table.insert(S.Connections, p.CharacterAdded:Connect(function(char)
+                -- la cabeza puede tardar unos instantes en existir: reintenta hasta que aparezca
+                task.spawn(function()
+                    local head = char:WaitForChild("Head", 6)
+                    if head and State.uiRunning then
+                        resyncSoon(0.05)
+                        task.wait(1.2)   -- por si el personaje se reemplaza otra vez al cargar la ropa
+                        resyncSoon(0.05)
+                    end
+                end)
+            end))
+        end
+        for _, p in ipairs(Players:GetPlayers()) do hookPlayer(p) end
+        table.insert(S.Connections, Players.PlayerAdded:Connect(hookPlayer))
+
+        task.spawn(function()
+            while State.uiRunning do
+                task.wait(1)
+                if S.NetworkTags and S.ShowNetworkHeadTags and S.EulaAccepted then
+                    for username in pairs(State.activeNetworkUsersInServer or {}) do
+                        local pl = Players:FindFirstChild(username)
+                        local head = pl and pl.Character and pl.Character:FindFirstChild("Head")
+                        local bill = networkTagsPool[username]
+                        if head and (not bill or bill.Parent ~= head) then resyncSoon(0.05) break end
+                    end
+                end
+            end
+        end)
+    end
 
     local cg = game:GetService("CoreGui")
     local pg = LP:FindFirstChild("PlayerGui")

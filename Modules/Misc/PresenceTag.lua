@@ -174,6 +174,11 @@ local function tagDistance()
 end
 
 local function makeTag(head, u)
+    -- diseno unico: el mismo tag premium del Runtime (usuario / admin / sub-admin)
+    if VH.createNexOsNetworkTag then
+        local ok, bb = pcall(VH.createNexOsNetworkTag, head, u, TAG_NAME)
+        if ok and bb then return bb end
+    end
     local col = colorFor(u)
     local twoLines = SHOW_EXECUTOR
 

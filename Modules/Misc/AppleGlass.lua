@@ -282,13 +282,27 @@ end
 
 -- ---------------------------------------------------------------- aplicar / quitar
 local applying = false
+local skinGen = 0
 local function skinAll()
     local g = root()
     if not g then return end
-    for _, d in ipairs(g:GetDescendants()) do pcall(glassify, d) end
+    skinGen += 1
+    local my = skinGen
     for _, w in pairs(UI.windows or {}) do
         if w.Frame then pcall(addStroke, w.Frame) end
     end
+    -- se procesa por lotes (200 instancias por frame): antes era UN solo bucle de miles de instancias y congelaba
+    task.spawn(function()
+        local list = g:GetDescendants()
+        local n = 0
+        for i = 1, #list do
+            if my ~= skinGen or not isApple() then return end
+            local d = list[i]
+            if not orig[d] then pcall(glassify, d) end
+            n += 1
+            if n >= 200 then n = 0; task.wait() end
+        end
+    end)
 end
 
 local function refresh()
@@ -298,9 +312,9 @@ local function refresh()
         if isApple() then
             if not saved then
                 saved = {carbon = S.PanelCarbonBg, mode = S.UITransparencyMode or "Classic"}
+                S.PanelCarbonBg = false
+                if rawApplyTransparency then pcall(rawApplyTransparency, "See-Through") end
             end
-            S.PanelCarbonBg = false
-            if rawApplyTransparency then pcall(rawApplyTransparency, "See-Through") end
             skinAll()
             if not skinConn then
                 local g = root()
@@ -311,6 +325,7 @@ local function refresh()
                 end
             end
         else
+            skinGen += 1   -- cancela cualquier pasada en curso
             if skinConn then skinConn:Disconnect(); skinConn = nil end
             unglassifyAll()
             removeStrokes()
@@ -327,7 +342,16 @@ local function refresh()
     if not ok then warn("[AppleGlass] " .. tostring(err)) end
 end
 
-VH.AppleGlass = {refresh = refresh}
+local refreshQueued = false
+local function scheduleRefresh()
+    if refreshQueued then return end
+    refreshQueued = true
+    task.delay(0.25, function()
+        refreshQueued = false
+        refresh()
+    end)
+end
+VH.AppleGlass = {refresh = scheduleRefresh}
 
 -- el motor de temas / transparencia puede reponer fondos: reaplicamos despues de cada cambio
 local savedGradient
@@ -349,7 +373,7 @@ local function wrap(name)
             end
         end
         local r = table.pack(f(...))
-        task.defer(refresh)
+        scheduleRefresh()
         return table.unpack(r, 1, r.n)
     end
 end
@@ -391,12 +415,12 @@ end, function(drawer)
         S.GlassMode = (opt == "Humo") and "Oscuro" or "Claro"
         setThemeGradient()
         unglassifyAll(); removeStrokes(); clearOrbs()
-        if isApple() then UI.applyThemeColor(THEME) else task.defer(refresh) end
+        if isApple() then UI.applyThemeColor(THEME) else scheduleRefresh() end
         saveConfig()
     end)
     UI.addSliderOption(drawer, "Transparencia del cristal (%)", 30, 97, S.GlassAlpha, function(v)
         S.GlassAlpha = v
-        unglassifyAll(); removeStrokes(); task.defer(refresh); saveConfig()
+        unglassifyAll(); removeStrokes(); scheduleRefresh(); saveConfig()
     end)
     UI.addSliderOption(drawer, "Desenfoque del juego", 0, 24, S.GlassBlur, function(v)
         S.GlassBlur = v
