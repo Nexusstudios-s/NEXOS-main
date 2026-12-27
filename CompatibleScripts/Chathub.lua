@@ -3179,12 +3179,38 @@ local function createUserRow(user, online)
     NameLabel.TextXAlignment = Enum.TextXAlignment.Left
     NameLabel.AutoButtonColor = true
 
-    if user.is_admin == true then
-        NameLabel.TextColor3 = Color3.fromRGB(255, 235, 59)
-        NameLabel.Text = "👑 " .. uName
-    elseif user.is_sub_admin == true then
-        NameLabel.TextColor3 = Color3.fromRGB(168, 85, 247)
-        NameLabel.Text = "🛡️ " .. uName
+    if user.is_admin == true or user.is_sub_admin == true then
+        NameLabel.Text = uName
+        NameLabel.TextColor3 = user.is_admin and Color3.fromRGB(255, 235, 59) or Color3.fromRGB(216, 180, 254)
+        local badge = Instance.new("Frame")
+        badge.Name = "RankBadge"
+        badge.AutomaticSize = Enum.AutomaticSize.X
+        badge.Size = UDim2.new(0, 0, 0, 16)
+        badge.BackgroundColor3 = user.is_admin and Color3.fromRGB(80, 62, 12) or Color3.fromRGB(58, 32, 90)
+        badge.BorderSizePixel = 0
+        badge.LayoutOrder = -1
+        Instance.new("UICorner", badge).CornerRadius = UDim.new(0, 5)
+        local stroke = Instance.new("UIStroke", badge)
+        stroke.Thickness = 1
+        stroke.Color = user.is_admin and Color3.fromRGB(255, 214, 64) or Color3.fromRGB(168, 85, 247)
+        stroke.Transparency = 0.25
+        local grad = Instance.new("UIGradient", badge)
+        grad.Rotation = 90
+        grad.Color = user.is_admin
+            and ColorSequence.new(Color3.fromRGB(255, 214, 90), Color3.fromRGB(150, 110, 10))
+            or ColorSequence.new(Color3.fromRGB(190, 140, 255), Color3.fromRGB(90, 50, 140))
+        local pad = Instance.new("UIPadding", badge)
+        pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 6), UDim.new(0, 6)
+        local badgeTxt = Instance.new("TextLabel")
+        badgeTxt.Size = UDim2.new(0, 0, 1, 0)
+        badgeTxt.AutomaticSize = Enum.AutomaticSize.X
+        badgeTxt.BackgroundTransparency = 1
+        badgeTxt.Font = HubTheme.fontBold
+        badgeTxt.TextSize = 9
+        badgeTxt.TextColor3 = Color3.fromRGB(20, 16, 6)
+        badgeTxt.Text = user.is_admin and "👑 ADMIN" or "🛡️ MOD"
+        badgeTxt.Parent = badge
+        badge.Parent = NameContainer
     elseif uName == Username then
         NameLabel.TextColor3 = HubTheme.accent
         NameLabel.Text = uName .. " (You)"
@@ -4125,8 +4151,9 @@ function Net.page(query,offline)
     Net.onlineCount=tonumber(range:match("/(%d+)$")) or #rows
     if os.clock()>=Net.nextCount then
         Net.nextCount=os.clock()+60
-        local _,_,h=Net.call("HEAD","executor_sync?select=user_id&limit=0",nil,"count=exact")
-        if h then Net.total=tonumber((h["Content-Range"] or h["content-range"] or ""):match("/(%d+)$")) or Net.total end
+        local n=Net.call("POST","rpc/nx_user_count",{})
+        local total=tonumber(n) or (type(n)=="table" and tonumber(n[1])) or nil
+        if total then Net.total=total end
     end
     return rows
 end
@@ -4606,7 +4633,18 @@ Net.spawn(function()
     end
 end)
 
--- No table-wide background refresh. Presence is independent of the visible tab.
+-- Refresco de presencia en segundo plano: antes la lista de usuarios (de la que dependen las
+-- etiquetas sobre la cabeza) SOLO se actualizaba con la ventana de chat abierta en la pestana
+-- "Users". Por eso la etiqueta de otros jugadores tardaba en salir o no salia hasta abrir el chat.
+-- Ahora se refresca sola cada 15s pase lo que pase con la ventana.
+Net.spawn(function()
+    while running do
+        task.wait(15)
+        if searchQuery=="" and not (Net.visible() and currentTab=="users") then
+            fetchUsers(true)
+        end
+    end
+end)
 Net.spawn(function()
     local ok,info=pcall(function() return MarketplaceService:GetProductInfo(PlaceId) end)
     if not running then return end

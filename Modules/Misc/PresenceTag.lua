@@ -74,9 +74,19 @@ local function colorFor(u)
     return accent()
 end
 local function textFor(u)
-    if u.is_admin == true then return TAG_TEXT .. " · ADMIN" end
-    if u.is_sub_admin == true then return TAG_TEXT .. " · MOD" end
+    if u.is_admin == true then return "👑 " .. TAG_TEXT .. " · ADMIN" end
+    if u.is_sub_admin == true then return "🛡️ " .. TAG_TEXT .. " · MOD" end
     return TAG_TEXT
+end
+-- Degradado del fondo de la pastilla: cristal normal para todos, dorado/morado "premium" para rango.
+local function bgGradientFor(u)
+    if u.is_admin == true then
+        return ColorSequence.new(Color3.fromRGB(80, 60, 10), Color3.fromRGB(28, 20, 4))
+    end
+    if u.is_sub_admin == true then
+        return ColorSequence.new(Color3.fromRGB(58, 32, 90), Color3.fromRGB(18, 10, 28))
+    end
+    return ColorSequence.new(Color3.fromRGB(30, 48, 66), Color3.fromRGB(7, 12, 20))
 end
 
 -- ===== Cargador de logo NEXOS (compartido, con descarga y respaldo) =====
@@ -149,7 +159,8 @@ local function makeTag(head, u)
     local bb = Instance.new("BillboardGui")
     bb.Name = TAG_NAME
     bb.Adornee = head
-    bb.Size = UDim2.fromOffset(196, twoLines and 54 or 34)
+    local rank = (u.is_admin == true) or (u.is_sub_admin == true)
+    bb.Size = UDim2.fromOffset(rank and 216 or 196, twoLines and 54 or 34)
     bb.StudsOffsetWorldSpace = Vector3.new(0, 3.65, 0)
     bb.MaxDistance = 80
     bb.AlwaysOnTop = false
@@ -166,13 +177,13 @@ local function makeTag(head, u)
     f.Parent = bb
     Instance.new("UICorner", f).CornerRadius = UDim.new(0, 13)
 
-    local grad = Instance.new("UIGradient", f)     -- cristal: algo mas claro arriba
+    local grad = Instance.new("UIGradient", f)     -- cristal normal; dorado / morado "premium" con rango
     grad.Rotation = 90
-    grad.Color = ColorSequence.new(Color3.fromRGB(30, 48, 66), Color3.fromRGB(7, 12, 20))
+    grad.Color = bgGradientFor(u)
 
     local st = Instance.new("UIStroke", f)
     st.Color = col
-    st.Thickness = 1.35
+    st.Thickness = rank and 1.8 or 1.35
     st.Transparency = 1
 
     -- Logo (PNG) cargado con VH.applyNexOsLogo; si falla se muestra una "N".
@@ -208,7 +219,7 @@ local function makeTag(head, u)
     lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
     lbl.TextTransparency = 1
     lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.Text = "NEXOS"
+    lbl.Text = TAG_TEXT
     lbl.Parent = f
 
     local sub
@@ -226,6 +237,23 @@ local function makeTag(head, u)
         sub.TextTruncate = Enum.TextTruncate.AtEnd
         sub.Text = "EXECUTOR · " .. ((type(u.executor) == "string" and u.executor ~= "") and u.executor:sub(1, 20) or "NEXOS USER")
         sub.Parent = f
+    end
+
+    if rank then
+        local glow = Instance.new("UIStroke", f)
+        glow.Color = col
+        glow.Thickness = 3
+        glow.Transparency = 0.55
+        local tw = game:GetService("TweenService")
+        task.spawn(function()
+            while bb.Parent do
+                pcall(function() tw:Create(glow, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Transparency = 0.9}):Play() end)
+                task.wait(1.1)
+                if not bb.Parent then break end
+                pcall(function() tw:Create(glow, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Transparency = 0.45}):Play() end)
+                task.wait(1.1)
+            end
+        end)
     end
 
     bb.Parent = head

@@ -75,6 +75,15 @@ end $$;
 revoke all on function public.delete_chat_message(text, bigint, bigint) from public;
 grant execute on function public.delete_chat_message(text, bigint, bigint) to anon;
 
+-- Total de usuarios registrados (todos, online y offline). Un HEAD + Content-Range es poco fiable:
+-- muchos HTTP de executor de Roblox no devuelven bien las cabeceras en peticiones HEAD. Un RPC que
+-- devuelve el numero directo en el cuerpo funciona en cualquier HTTP.
+create or replace function public.nx_user_count() returns bigint
+language sql security definer set search_path = public as $$
+  select count(*) from public.executor_sync;
+$$;
+grant execute on function public.nx_user_count() to anon;
+
 -- ---------- 5) RLS + permisos por columna ----------
 alter table public.executor_sync    enable row level security;
 alter table public.executor_chat    enable row level security;
