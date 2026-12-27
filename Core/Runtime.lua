@@ -2889,8 +2889,16 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         pcall(function() UI.updateNetworkUsersHUD(activeInServer) end)
         pcall(function() if UI.refreshChatPanelUsers then UI.refreshChatPanelUsers() end end)
 
+        -- gracia: un usuario que falta UN instante en la lista (peticion lenta/fallida) no pierde su tag;
+        -- solo se quita si lleva >30 s ausente o si el jugador ya no esta en el servidor.
+        State.networkTagLastSeen = State.networkTagLastSeen or {}
+        local lastSeen = State.networkTagLastSeen
+        local now = os.clock()
+        for username in pairs(activeInServer) do lastSeen[username] = now end
         for username, bill in pairs(networkTagsPool) do
-            if not activeInServer[username] or not S.NetworkTags or not S.ShowNetworkHeadTags then
+            local missing = not activeInServer[username]
+            local keep = missing and Players:FindFirstChild(username) ~= nil and (now - (lastSeen[username] or 0)) < 30
+            if (missing and not keep) or not S.NetworkTags or not S.ShowNetworkHeadTags then
                 pcall(function() bill:Destroy() end)
                 networkTagsPool[username] = nil
                 restoreNetworkDisplay(username)

@@ -4114,9 +4114,12 @@ end
 -- Directory snapshots contain data only. Never run commands from a response.
 Net.columns="user_id,username,executor,is_admin,is_sub_admin,current_game,job_id,place_id,updated_at"
 function Net.onlineUsers()
+    -- Tolerancia de 180 s (la presencia se reescribe cada 30 s): una peticion fallida o un retraso no debe
+    -- hacer desaparecer la etiqueta. El tag solo existe si el jugador sigue en el servidor, asi que no hay "fantasmas".
     local result={}
     for _,u in ipairs(Net.online) do
-        if isUserOnline(u.updated_at) then table.insert(result,table.clone(u)) end
+        local t=parseIsoToUnix(u.updated_at)
+        if t~=0 and math.abs(os.time()-t)<=180 then table.insert(result,table.clone(u)) end
     end
     return result
 end
@@ -4232,12 +4235,16 @@ function Net.publish(rows,query,offline)
     end
     cachedUsersData=merged
     if currentTab=="users" and WindowFrame.Visible then
-        refreshUIList(query~="" and Net.results or merged)
+        refreshUIList(((query~="" or searchQuery~="") and Net.results) or merged)
     else pendingUsersRedraw=true end
 end
 
-fetchUsers = function(force,offline)
-    if not Net.visible() or currentTab~="users" or Net.searchPending then return end
+fetchUsers = function(force,offline,background)
+    -- background=true: refresco de presencia que NO depende de la ventana (alimenta las etiquetas de la cabeza).
+    -- Antes esta funcion salia siempre que el chat estuviera cerrado o en otra pestana, asi que la lista de
+    -- usuarios online envejecia (>90 s = "offline") y las etiquetas desaparecian hasta abrir la pestana Users.
+    if not background and (not Net.visible() or currentTab~="users" or Net.searchPending) then return end
+    if background then offline=false end
     if offline and Net.offlineBusy then return end
     if isFetchingUsers then
         if force then Net.queuedUsersRefresh=true end
@@ -4245,6 +4252,7 @@ fetchUsers = function(force,offline)
         return
     end
     local query,version=searchQuery,Net.searchVersion
+    if background then query="" end
     if query~="" and not force then return end
     if offline and (query~="" or Net.offlineDone) then return end
     if query=="" and not offline then Net.nextUsers=os.clock()+28 end
@@ -4266,7 +4274,7 @@ fetchUsers = function(force,offline)
         if Net.queuedUsersRefresh or Net.queuedOffline then
             local nextOffline=Net.queuedOffline and query==searchQuery
             Net.queuedUsersRefresh,Net.queuedOffline=false,false
-            task.defer(fetchUsers,true,nextOffline)
+            task.defer(fetchUsers,true,nextOffline,background)
         end
     end)
 end
@@ -4672,11 +4680,13 @@ end)
 -- "Users". Por eso la etiqueta de otros jugadores tardaba en salir o no salia hasta abrir el chat.
 -- Ahora se refresca sola cada 15s pase lo que pase con la ventana.
 Net.spawn(function()
+    task.wait(3)
+    if running then fetchUsers(true,false,true) end      -- primera carga rapida, sin esperar 15 s
     while running do
-        task.wait(15)
+        task.wait(12)
         if _G.NexOsChatHubGen ~= myChatHubGen then cleanupSelf(false); return end
-        if searchQuery=="" and not (Net.visible() and currentTab=="users") then
-            fetchUsers(true)
+        if not (Net.visible() and currentTab=="users" and searchQuery=="") then
+            fetchUsers(true,false,true)
         end
     end
 end)
