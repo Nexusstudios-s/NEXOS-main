@@ -590,10 +590,57 @@ if loadingScreenMode ~= "Fully Hidden" then
                 repeat task.wait(0.05) until not active() or BgImage.IsLoaded or os.clock() >= deadline
                 return not active() or BgImage.IsLoaded
             end
-            if show(chosenUrl, false) then return end
+            -- Pase de diapositivas tipo pantalla de carga de GTA: cada fondo se desvanece lento al siguiente
+            -- con un zoom suave (Ken Burns). Se detiene solo cuando la pantalla de carga se cierra.
+            local SLIDE_SECONDS, FADE_SECONDS = 7, 1.8
+            local function slideshow(fromIdx)
+                if #Wallpapers < 2 or not loaderMotion then return end
+                local idx = fromIdx
+                local function zoom(img, seconds)
+                    img.AnchorPoint = Vector2.new(0.5, 0.5)
+                    img.Position = UDim2.fromScale(0.5, 0.5)
+                    img.Size = UDim2.fromScale(1, 1)
+                    TweenService:Create(img, TweenInfo.new(seconds, Enum.EasingStyle.Linear), {Size = UDim2.fromScale(1.12, 1.12)}):Play()
+                end
+                zoom(BgImage, SLIDE_SECONDS + FADE_SECONDS)
+                local shownAt = os.clock()
+                while active() do
+                    idx = idx % #Wallpapers + 1
+                    local uri = loadWallpaper(Wallpapers[idx], false)
+                    if not active() then return end
+                    if uri then
+                        local nextImg = BgImage:Clone()
+                        nextImg.Name = "BgImageNext"
+                        nextImg.Image = uri
+                        nextImg.ImageTransparency = 1
+                        nextImg.ZIndex = BgImage.ZIndex + 1
+                        nextImg.Parent = BgImage.Parent
+                        local deadline = os.clock() + 2
+                        repeat task.wait(0.05) until not active() or nextImg.IsLoaded or os.clock() >= deadline
+                        if not active() then pcall(function() nextImg:Destroy() end) return end
+                        local wait0 = SLIDE_SECONDS - (os.clock() - shownAt)
+                        if wait0 > 0 then task.wait(wait0) end
+                        if not active() then pcall(function() nextImg:Destroy() end) return end
+                        zoom(nextImg, SLIDE_SECONDS + FADE_SECONDS)
+                        TweenService:Create(nextImg, TweenInfo.new(FADE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {ImageTransparency = 0}):Play()
+                        task.wait(FADE_SECONDS + 0.05)
+                        if not active() then pcall(function() nextImg:Destroy() end) return end
+                        -- la imagen nueva toma el lugar de la base (mismo ZIndex que BgImage para no tapar la UI)
+                        BgImage.Image = uri
+                        BgImage.ImageTransparency = 0
+                        zoom(BgImage, SLIDE_SECONDS)
+                        nextImg:Destroy()
+                        shownAt = os.clock()
+                    else
+                        task.wait(1)
+                    end
+                end
+            end
+            if show(chosenUrl, false) then slideshow(start) return end
             for pass = 1, 2 do
                 for offset = 1, (pass == 1 and #Wallpapers - 1 or math.min(2, #Wallpapers - 1)) do
-                    if show(Wallpapers[(start + offset - 1) % #Wallpapers + 1], pass == 1) then return end
+                    local at = (start + offset - 1) % #Wallpapers + 1
+                    if show(Wallpapers[at], pass == 1) then slideshow(at) return end
                 end
             end
             if active() and not BgImage.IsLoaded then
@@ -817,7 +864,7 @@ local Modules = {
     "Modules/Misc/UIPolish",
     "Modules/Misc/CommandBar",
     "Modules/Misc/ServerBrowser",
-    "Modules/Player/PlayerCard", "Modules/Render/Wallhack", "Modules/World/AutoFarm", "Modules/Misc/ChatBridge", "Modules/Movement/FlyCarry", "Modules/Combat/AutoKill", "Modules/Troll/TrollHub"
+    "Modules/Player/PlayerCard", "Modules/Render/Wallhack", "Modules/World/AutoFarm", "Modules/Misc/ChatBridge", "Modules/Movement/FlyCarry", "Modules/Combat/AutoKill", "Modules/Troll/TrollHub", "Modules/Movement/FlightTrail", "Modules/Render/FPSCounter", "Modules/Misc/AppleGlass"
 }
 
 local hasFileSystem = (writefile and readfile and isfile and makefolder and isfolder)

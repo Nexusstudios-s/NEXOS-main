@@ -6974,7 +6974,7 @@ UI.InitializeUI = function()
             end)
         end
     end
-    local allThemes = {"Galaxy", "Purple", "Red", "Green", "Blue", "Yellow", "Cyan", "Pink", "Orange", "Sunset", "Emerald", "Midnight", "Gold Rush", "Rainbow", "Custom"}
+    local allThemes = {"Apple Glass", "Galaxy", "Purple", "Red", "Green", "Blue", "Yellow", "Cyan", "Pink", "Orange", "Sunset", "Emerald", "Midnight", "Gold Rush", "Rainbow", "Custom"}
     UI.addDropdownOption(uiLeft, "Active Theme", allThemes, table.find(allThemes, S.ThemeColor or "Galaxy") or 1, function(_, opt)
         UI.applyThemeColor(opt); VH.Config.saveConfig()
     end)

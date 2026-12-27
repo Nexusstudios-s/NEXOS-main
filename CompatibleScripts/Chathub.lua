@@ -3047,8 +3047,8 @@ selectTab = function(tab)
         if fetchUsers then fetchUsers(true) end
     elseif tab == "server" then
         activeBtn = ChannelServerChat
-        TextBox.PlaceholderText = "Message #server-chat... (Press Enter)"
-        ChatChannelTitle.Text = "🎮 # server-chat"
+        TextBox.PlaceholderText = "Escribe al chat de este servidor...   (@mencion  |  ;comando)"
+        ChatChannelTitle.Text = "🎮  Server Chat"
         ChatChannelDesc.Text = "Local server chat • Job: " .. string.sub(JobId, 1, 8) .. "..."
         ChatView.Visible = true
         pendingChatRedraw = true
@@ -3056,9 +3056,9 @@ selectTab = function(tab)
         if fetchChat then fetchChat(true) end
     elseif tab == "global" then
         activeBtn = ChannelGlobalChat
-        TextBox.PlaceholderText = "Message #global-cross-chat...   (@name mention  |  ;cmd runs a command)"
-        ChatChannelTitle.Text = "💬 # global-cross-chat"
-        ChatChannelDesc.Text = "Cross-game network communication"
+        TextBox.PlaceholderText = "Escribe al chat global...   (@mencion  |  ;comando)"
+        ChatChannelTitle.Text = "🌐  Global Chat"
+        ChatChannelDesc.Text = "Roblox chat:  \": mensaje\"  -> llega aqui"
         ChatView.Visible = true
         pendingChatRedraw = true
         refreshChatUI(Net.channel().messages, cachedAdminPool)

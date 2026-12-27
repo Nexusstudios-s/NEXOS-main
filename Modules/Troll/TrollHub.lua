@@ -528,6 +528,58 @@ registerModule("Troll", "Sit / Jump Spam", 740, 350, true, S.TrollJitter, toggle
     addSliderOption(drawer, "Intervalo (ms)", 60, 1000, math.floor(S.TrollJitterRate * 1000), function(v) S.TrollJitterRate = v / 1000; saveConfig() end)
 end, false)
 
+-- ---------------------------------------------------------------- Fake Lag (los demas te ven "laguear")
+-- Congela tu personaje unos instantes y lo suelta con un tiron; todos los demas ven el rubber-band.
+default("TrollLagFreeze", 0.35); default("TrollLagGap", 0.6); default("TrollLagJump", 14)
+local function lagStop()
+    stopLoop("lag")
+    local hrp = hrpOf(LP.Character)
+    if hrp then pcall(function() hrp.Anchored = false end) end
+end
+local function startLag()
+    startLoop("lag", function(dt, st)
+        local hrp = hrpOf(LP.Character)
+        if not hrp then return end
+        st.t = (st.t or 0) + dt
+        if st.frozen then
+            if st.t >= (tonumber(S.TrollLagFreeze) or 0.35) then
+                st.frozen = false; st.t = 0
+                hrp.Anchored = false
+                -- salto hacia delante para que el rubber-band se note
+                local look = flat(hrp.CFrame.LookVector)
+                hrp.AssemblyLinearVelocity = look * (tonumber(S.TrollLagJump) or 14) * 3
+            end
+        elseif st.t >= (tonumber(S.TrollLagGap) or 0.6) then
+            st.frozen = true; st.t = 0
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.Anchored = true
+        end
+    end, { onStop = function() local hrp = hrpOf(LP.Character); if hrp then pcall(function() hrp.Anchored = false end) end end })
+end
+registerModule("Troll", "Fake Lag", 740, 380, true, S.TrollLag, toggleModule("Fake Lag", "TrollLag", startLag, lagStop), function(drawer)
+    addSliderOption(drawer, "Congelado (ms)", 100, 1500, math.floor(S.TrollLagFreeze * 1000), function(v) S.TrollLagFreeze = v / 1000; saveConfig() end)
+    addSliderOption(drawer, "Tiempo entre lags (ms)", 200, 3000, math.floor(S.TrollLagGap * 1000), function(v) S.TrollLagGap = v / 1000; saveConfig() end)
+    addSliderOption(drawer, "Fuerza del tiron", 0, 60, S.TrollLagJump, function(v) S.TrollLagJump = v; saveConfig() end)
+end, false)
+
+-- ---------------------------------------------------------------- Rocket (te lanzas al cielo y caes)
+default("TrollRocketPower", 220); default("TrollRocketEvery", 4)
+local function startRocket()
+    startLoop("rocket", function(dt, st)
+        local hrp = hrpOf(LP.Character)
+        if not hrp then return end
+        st.t = (st.t or 0) + dt
+        if st.t >= (tonumber(S.TrollRocketEvery) or 4) then
+            st.t = 0
+            hrp.AssemblyLinearVelocity = Vector3.new(hrp.AssemblyLinearVelocity.X, tonumber(S.TrollRocketPower) or 220, hrp.AssemblyLinearVelocity.Z)
+        end
+    end)
+end
+registerModule("Troll", "Rocket Launch", 740, 410, true, S.TrollRocket, toggleModule("Rocket Launch", "TrollRocket", startRocket, function() stopLoop("rocket") end), function(drawer)
+    addSliderOption(drawer, "Potencia", 60, 600, S.TrollRocketPower, function(v) S.TrollRocketPower = v; saveConfig() end)
+    addSliderOption(drawer, "Cada (segundos)", 1, 20, S.TrollRocketEvery, function(v) S.TrollRocketEvery = v; saveConfig() end)
+end, false)
+
 -- reanudar los que estaban activos al cargar
 if S.TrollOrbit then startOrbit() end
 if S.TrollStalk then startStalk() end
@@ -540,3 +592,5 @@ if S.TrollStatue then startStatue() end
 if S.TrollRagdoll then startRagdoll() end
 if S.TrollScale then startScale() end
 if S.TrollJitter then startJitter() end
+if S.TrollLag then startLag() end
+if S.TrollRocket then startRocket() end
