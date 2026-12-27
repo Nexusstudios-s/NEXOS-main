@@ -9,6 +9,14 @@ local State = VH.State
 local S = State and State.S
 if not S then return end
 
+-- Guarda contra la causa real del "tag duplicado" / "a veces toca recargar": si re-ejecutas el menu
+-- sin salir del todo del juego (recargar script, re-inyectar), el bucle de la ejecucion ANTERIOR
+-- sigue vivo de fondo (nadie lo apaga) y dibuja SU PROPIA etiqueta encima de la nueva. Con un numero
+-- de generacion global, la ejecucion anterior se da cuenta de que ya no es la mas reciente y se para
+-- sola (destruyendo sus propias etiquetas) en su siguiente vuelta del bucle.
+_G.NexOsPresenceGen = (_G.NexOsPresenceGen or 0) + 1
+local myPresenceGen = _G.NexOsPresenceGen
+
 -- ====== CONFIGURA AQUI ======
 local ALLOW_ALL_GAMES      = true
 local ALLOWED_PLACE_IDS    = { [0] = true }   -- solo si ALLOW_ALL_GAMES = false
@@ -26,14 +34,14 @@ if AUTO_ENABLE_NETWORK then
     task.spawn(function()
         local UI = VH.UI
         local waited = 0
-        while State.uiRunning ~= false and waited < 300 do
+        while State.uiRunning ~= false and waited < 300 and _G.NexOsPresenceGen == myPresenceGen do
             if S.EulaAccepted == true and UI and UI.moduleButtons
                 and UI.moduleButtons["Network Chat Hub"] and UI.moduleButtons["Network User Tags"] then
                 break
             end
             task.wait(1); waited += 1
         end
-        if waited >= 300 or State.uiRunning == false then return end
+        if waited >= 300 or State.uiRunning == false or _G.NexOsPresenceGen ~= myPresenceGen then return end
         task.wait(2)
         for _, name in ipairs({"Network User Tags", "Network Chat Hub"}) do
             local b = UI.moduleButtons[name]
@@ -304,7 +312,7 @@ local function sync()
 end
 
 task.spawn(function()
-    while State.uiRunning ~= false and S.ShowPresenceTag ~= false do
+    while State.uiRunning ~= false and S.ShowPresenceTag ~= false and _G.NexOsPresenceGen == myPresenceGen do
         pcall(sync)
         task.wait(3)
     end

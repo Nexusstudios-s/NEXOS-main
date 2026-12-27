@@ -98,6 +98,11 @@ local IsSubAdmin = false
 local SelectedTarget = "none"
 
 local lastChatTime = -math.huge
+-- Misma guarda que en PresenceTag: si el Chat Hub se re-ejecuta sin salir del juego, esta ejecucion
+-- se convierte en la "vigente"; la anterior se detecta vieja y se cierra sola (running=false) en su
+-- siguiente vuelta, en vez de quedar los dos duplicando presencia / peticiones de fondo para siempre.
+_G.NexOsChatHubGen = (_G.NexOsChatHubGen or 0) + 1
+local myChatHubGen = _G.NexOsChatHubGen
 local running = true
 local currentTab = "users"
 local soundEnabled = true
@@ -4640,6 +4645,7 @@ end)
 Net.spawn(function()
     while running do
         task.wait(15)
+        if _G.NexOsChatHubGen ~= myChatHubGen then cleanupSelf(false); return end
         if searchQuery=="" and not (Net.visible() and currentTab=="users") then
             fetchUsers(true)
         end
@@ -4660,12 +4666,14 @@ Net.spawn(function()
             current_game=gameName,place_id=PlaceId,job_id=JobId},"return=minimal")
     end
     while running do
+        if _G.NexOsChatHubGen ~= myChatHubGen then cleanupSelf(false); return end
         updatePresence()
         task.wait(30)
     end
 end)
 Net.spawn(function()
     while running do
+        if _G.NexOsChatHubGen ~= myChatHubGen then cleanupSelf(false); return end
         if Net.visible() then
             if Net.channel() then fetchChat(false)
             elseif currentTab=="users" and os.clock()>=(Net.nextUsers or 0) then
