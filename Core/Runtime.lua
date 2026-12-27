@@ -2675,24 +2675,47 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
             return findLocal()
         end
         local lastTry = 0
+        local pending = {}      -- imagenes (de cualquier tag) esperando el logo
+        local downloading = false
         VH.applyNexOsLogo = function(img, fallbackLabel)
-            local function show(uri)
+            local function show(uri, target, fb)
                 pcall(function()
-                    img.Image = uri
-                    img.Visible = true
-                    if fallbackLabel then fallbackLabel.Visible = false end
+                    target.Image = uri
+                    target.Visible = true
+                    if fb then fb.Visible = false end
                 end)
             end
-            if VH.NexOsLogoUri then return show(VH.NexOsLogoUri) end
+            if VH.NexOsLogoUri then return show(VH.NexOsLogoUri, img, fallbackLabel) end
             local uri = findLocal()
-            if uri then VH.NexOsLogoUri = uri; return show(uri) end
+            if uri then VH.NexOsLogoUri = uri; return show(uri, img, fallbackLabel) end
             if fallbackLabel then fallbackLabel.Visible = true end
-            if os.clock() - lastTry < 30 then return end
+            -- TODAS las imagenes que lleguen mientras se descarga quedan en cola y reciben el logo al terminar
+            -- (antes solo la primera lo recibia: un tag reconstruido como admin dentro de los 30 s se quedaba con la "N")
+            table.insert(pending, {img, fallbackLabel})
+            if downloading or os.clock() - lastTry < 30 then return end
             lastTry = os.clock()
+            downloading = true
             task.spawn(function()
                 local u = download()
-                if u then VH.NexOsLogoUri = u; show(u)
-                else warn("[NEXOS] No se pudo cargar el logo. Pon logo_web.png (PNG, no webp) en la carpeta workspace/NexOs_Assets/.") end
+                downloading = false
+                if u then
+                    VH.NexOsLogoUri = u
+                    for _, p in ipairs(pending) do
+                        if p[1] and p[1].Parent then show(u, p[1], p[2]) end
+                    end
+                    table.clear(pending)
+                else
+                    warn("[NEXOS] No se pudo cargar el logo. Pon logo_web.png (PNG, no webp) en la carpeta workspace/NexOs_Assets/.")
+                    -- reintenta pronto para las que sigan esperando
+                    task.delay(31, function()
+                        if VH.NexOsLogoUri then return end
+                        for i = #pending, 1, -1 do
+                            local p = pending[i]
+                            if p[1] and p[1].Parent then VH.applyNexOsLogo(p[1], p[2]) end
+                            table.remove(pending, i)
+                        end
+                    end)
+                end
             end)
         end
     end
@@ -2785,7 +2808,7 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
 
         -- logo en anillo + punto online
         local ring = mk("Frame", {Name = "LogoRing", Size = UDim2.fromOffset(42, 42), Position = UDim2.new(0, 10, 0.5, -21),
-            BackgroundColor3 = Color3.fromRGB(8, 11, 18), BorderSizePixel = 0}, card)
+            BackgroundColor3 = pal.b, BackgroundTransparency = 0.72, BorderSizePixel = 0}, card)
         mk("UICorner", {CornerRadius = UDim.new(1, 0)}, ring)
         local rs = mk("UIStroke", {Color = Color3.new(1, 1, 1), Thickness = 1.8}, ring)
         local rg = mk("UIGradient", {Rotation = 45, Color = ColorSequence.new(pal.b, pal.c)}, rs)
