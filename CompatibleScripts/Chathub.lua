@@ -163,7 +163,7 @@ function Net.call(method, path, payload, prefer)
             if path=="rpc/delete_chat_message" and decoded then
                 if value==false or (type(value)=="table" and (value.success==false or value.error)) then return nil,"Denied" end
                 data=value==true or type(value)=="table"
-            elseif decoded and type(value)=="table" then data=value end
+            elseif decoded and value ~= nil then data=value end
         end
         if data then
             Net.failures[route], Net.blocked[route] = nil, nil
@@ -4156,7 +4156,30 @@ function Net.page(query,offline)
     Net.onlineCount=tonumber(range:match("/(%d+)$")) or #rows
     if os.clock()>=Net.nextCount then
         local n=Net.call("POST","rpc/nx_user_count",{})
-        local total=tonumber(n) or (type(n)=="table" and tonumber(n[1])) or nil
+        local function extractCount(v)
+            if type(v)=="number" then return v end
+            if type(v)=="string" then return tonumber(v) end
+            if type(v)=="table" then
+                local row=v[1]
+                if row==nil then row=v end
+                if type(row)=="number" then return row end
+                if type(row)=="table" then
+                    for _,val in pairs(row) do
+                        local num=tonumber(val)
+                        if num then return num end
+                    end
+                end
+            end
+            return nil
+        end
+        local total=extractCount(n)
+        if not total and n ~= nil and not Net.nxCountShapeWarned then
+            -- Si esto sigue sin funcionar, este aviso en la consola (F9) dice
+            -- exactamente que forma tiene la respuesta, para ajustar la lectura.
+            Net.nxCountShapeWarned=true
+            local ok,dump=pcall(HttpService.JSONEncode,HttpService,n)
+            warn("[ChatHub] nx_user_count respondio algo que no se pudo leer como numero: "..tostring(ok and dump or type(n)))
+        end
         if total then
             Net.total=total
             Net.nextCount=os.clock()+60
