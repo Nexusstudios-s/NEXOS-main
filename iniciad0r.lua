@@ -520,6 +520,29 @@ if loadingScreenMode ~= "Fully Hidden" then
     local white = Color3.fromRGB(245, 247, 255)
     local muted = Color3.fromRGB(175, 182, 202)
     local title = label("TitleLabel", "NexOS", 20, 14, 106, 30, 24, white, true)
+    -- "Premium": brillo que recorre el texto "NexOs" en bucle, como una insignia premium.
+    if loaderMotion then
+        local shine = Instance.new("UIGradient")
+        shine.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 208, 120)),
+            ColorSequenceKeypoint.new(0.42, Color3.fromRGB(255, 208, 120)),
+            ColorSequenceKeypoint.new(0.50, Color3.fromRGB(255, 255, 255)),
+            ColorSequenceKeypoint.new(0.58, Color3.fromRGB(255, 208, 120)),
+            ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 208, 120)),
+        })
+        shine.Offset = Vector2.new(-1, 0)
+        shine.Parent = title
+        task.spawn(function()
+            while title.Parent do
+                local tw = TweenService:Create(shine, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut), {Offset = Vector2.new(1, 0)})
+                tw:Play()
+                tw.Completed:Wait()
+                if not title.Parent then break end
+                shine.Offset = Vector2.new(-1, 0)
+                task.wait(1.6)
+            end
+        end)
+    end
     local version = label("Version", "v5.5", 0, 19, 0, 21, 11, white, true)
     version.Position = UDim2.new(1, -66, 0, 19)
     version.Size = UDim2.fromOffset(46, 21)

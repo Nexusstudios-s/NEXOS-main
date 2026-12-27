@@ -42,10 +42,16 @@ if AUTO_ENABLE_NETWORK then
             task.wait(1); waited += 1
         end
         if waited >= 300 or State.uiRunning == false or _G.NexOsPresenceGen ~= myPresenceGen then return end
-        task.wait(2)
+        task.wait(0.5)
         for _, name in ipairs({"Network User Tags", "Network Chat Hub"}) do
             local b = UI.moduleButtons[name]
-            if b and b.IsActive and not b.IsActive() then pcall(b.SetActive, true) end
+            -- Antes solo se encendia si estaba apagado (not b.IsActive()). El problema real del
+            -- "toca recargar el chat": si quedo guardado como encendido de una sesion anterior,
+            -- el boton ya APARECE encendido pero su logica de arranque real nunca se ejecuto esta
+            -- vez (eso solo pasa cuando alguien le da click, o cuando se fuerza con forceCallback).
+            -- forceCallback=true obliga a correr el arranque real aunque ya figure como activo,
+            -- para que el tag aparezca solo, sin tener que apagar y prender el chat a mano.
+            if b and b.SetActive then pcall(b.SetActive, true, true) end
         end
     end)
 end
@@ -314,7 +320,7 @@ end
 task.spawn(function()
     while State.uiRunning ~= false and S.ShowPresenceTag ~= false and _G.NexOsPresenceGen == myPresenceGen do
         pcall(sync)
-        task.wait(3)
+        task.wait(1.5) -- antes 3: para que el tag aparezca mas rapido una vez el chat ya arranco
     end
     for _, e in pairs(pool) do pcall(function() e.gui:Destroy() end) end
 end)

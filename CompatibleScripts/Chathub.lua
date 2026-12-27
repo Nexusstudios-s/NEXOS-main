@@ -4155,10 +4155,16 @@ function Net.page(query,offline)
     local range=headers["Content-Range"] or headers["content-range"] or ""
     Net.onlineCount=tonumber(range:match("/(%d+)$")) or #rows
     if os.clock()>=Net.nextCount then
-        Net.nextCount=os.clock()+60
         local n=Net.call("POST","rpc/nx_user_count",{})
         local total=tonumber(n) or (type(n)=="table" and tonumber(n[1])) or nil
-        if total then Net.total=total end
+        if total then
+            Net.total=total
+            Net.nextCount=os.clock()+60
+        else
+            -- Si fallo (red, rate limit, etc.) no se espera el minuto completo: se reintenta
+            -- pronto para no dejar el "Total" pegado en "-" mas tiempo del necesario.
+            Net.nextCount=os.clock()+8
+        end
     end
     return rows
 end
