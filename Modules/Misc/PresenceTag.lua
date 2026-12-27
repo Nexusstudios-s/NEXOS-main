@@ -166,6 +166,13 @@ if not VH.applyNexOsLogo then
 end
 -- ========================================================================
 
+-- Distancia maxima (studs) del tag; se configura en Network User Tags (5000 = sin limite).
+local function tagDistance()
+    local d = tonumber(S.NetworkTagDistance) or 2000
+    if d >= 5000 then return math.huge end
+    return math.max(d, 10)
+end
+
 local function makeTag(head, u)
     local col = colorFor(u)
     local twoLines = SHOW_EXECUTOR
@@ -176,7 +183,7 @@ local function makeTag(head, u)
     local rank = (u.is_admin == true) or (u.is_sub_admin == true)
     bb.Size = UDim2.fromOffset(rank and 216 or 196, twoLines and 54 or 34)
     bb.StudsOffsetWorldSpace = Vector3.new(0, 3.65, 0)
-    bb.MaxDistance = 80
+    bb.MaxDistance = tagDistance()
     bb.AlwaysOnTop = false
     bb.ResetOnSpawn = false
 
@@ -314,6 +321,10 @@ local function sync()
                 pool[name] = {gui = makeTag(head, u), key = signature(u)}
             end
         end
+    end
+    -- aplica en vivo el cambio del slider de distancia
+    for _, e in pairs(pool) do
+        if e.gui and e.gui.Parent then e.gui.MaxDistance = tagDistance() end
     end
 end
 

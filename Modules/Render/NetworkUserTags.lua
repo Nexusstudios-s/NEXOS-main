@@ -13,6 +13,8 @@ end
 local registerModule = UI.registerModule
 
 local addToggleOption = UI.addToggleOption
+local addSliderOption = UI.addSliderOption
+if S.NetworkTagDistance == nil then S.NetworkTagDistance = 2000 end
 
 local saveConfig = VH.Config.saveConfig
 
@@ -51,6 +53,11 @@ end, function(drawer)
         end
         if UI.refreshChatPanelUsers then pcall(UI.refreshChatPanelUsers) end
         if UI.syncNetworkModuleControls then pcall(UI.syncNetworkModuleControls) end
+        saveConfig()
+    end)
+    addSliderOption(drawer, "Tag distance (studs, 5000 = unlimited)", 50, 5000, S.NetworkTagDistance, function(v)
+        S.NetworkTagDistance = v
+        if VH.applyNetworkTagDistance then pcall(VH.applyNetworkTagDistance) end
         saveConfig()
     end)
     UI._netDrawerHudToggle = hudToggle

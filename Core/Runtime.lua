@@ -2698,6 +2698,19 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
     end
     -- ========================================================================
 
+    -- Distancia maxima (studs) a la que se ve el tag sobre la cabeza. Configurable en Network User Tags.
+    -- Slider al maximo (5000) = sin limite.
+    local function networkTagDistance()
+        local d = tonumber(S.NetworkTagDistance) or 2000
+        if d >= 5000 then return math.huge end
+        return math.max(d, 10)
+    end
+    VH.applyNetworkTagDistance = function()
+        for _, b in pairs(networkTagsPool) do
+            pcall(function() b.MaxDistance = networkTagDistance() end)
+        end
+    end
+
     local function createNexOsNetworkTag(head, userData)
         local accent = (userData.is_admin == true and Color3.fromRGB(255, 205, 82))
             or (userData.is_sub_admin == true and Color3.fromRGB(255, 145, 95))
@@ -2710,7 +2723,7 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         bill.Adornee = head
         bill.Size = UDim2.fromOffset(190, 52)
         bill.StudsOffsetWorldSpace = Vector3.new(0, 3.35, 0)
-        bill.MaxDistance = 125
+        bill.MaxDistance = networkTagDistance()
         bill.AlwaysOnTop = true
         bill.LightInfluence = 0
         bill.ResetOnSpawn = false
@@ -2872,6 +2885,7 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
                     bill = createNexOsNetworkTag(head, userData)
                     networkTagsPool[username] = bill
                 else
+                    bill.MaxDistance = networkTagDistance()
                     local sub = bill:FindFirstChild("Executor", true)
                     if sub then
                         local executor = type(userData.executor) == "string" and userData.executor ~= ""
