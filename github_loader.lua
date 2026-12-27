@@ -161,14 +161,15 @@ _G.VoidHub = {}
 if getgenv then pcall(function() getgenv().VoidHub = _G.VoidHub end) end
 
 local Wallpapers = {
-    "https://i.imgur.com/h7i9rXC.png",
-    "https://i.imgur.com/ClUIH3d.png",
-    "https://i.imgur.com/TWsxjkr.png",
-    "https://i.imgur.com/FCrFZVI.png",
+    "https://i.imgur.com/1ZoUJP9.png",
+    "https://i.imgur.com/TSxULgF.png",
+    "https://i.imgur.com/DrEZHiA.png",
+    "https://i.imgur.com/Zt1jcsB.png",
     "https://i.imgur.com/ooQHcE9.png",
     "https://i.imgur.com/jpN8jyl.png",
-    "https://i.imgur.com/7GSoPm7.png",
-    "https://i.imgur.com/dxQyKbM.png",
+    "https://i.imgur.com/rkERa82.png",
+    "https://i.imgur.com/ntIIayn.png",
+    "https://i.imgur.com/9OcQ6t7.png",
 }
 
 local TweenService = game:GetService("TweenService")
