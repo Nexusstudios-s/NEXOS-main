@@ -2817,6 +2817,25 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
         local mono = mk("TextLabel", {Name = "LogoFallback", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
             Font = Enum.Font.GothamBlack, Text = "N", TextSize = 24, TextColor3 = pal.a, Visible = false}, ring)
         VH.applyNexOsLogo(logo, mono)
+        -- El logo pesa ~2 MB (1536x1024): puede tardar o fallar en alguna instancia (sobre todo en movil) y el anillo
+        -- se quedaba VACIO porque la "N" de respaldo se ocultaba en cuanto se asignaba la imagen, aunque no hubiera cargado.
+        -- Ahora la "N" solo se oculta cuando la imagen REALMENTE cargo, y si tarda se reasigna.
+        task.spawn(function()
+            local t0 = os.clock()
+            local nudged = 0
+            while logo.Parent and os.clock() - t0 < 20 do
+                local uri = logo.Image
+                if uri ~= "" and logo.IsLoaded then mono.Visible = false; return end
+                if uri == "" and VH.NexOsLogoUri then
+                    pcall(function() logo.Image = VH.NexOsLogoUri; logo.Visible = true end)
+                elseif uri ~= "" and os.clock() - t0 > 2.5 * (nudged + 1) and nudged < 5 then
+                    nudged += 1
+                    pcall(function() logo.Image = ""; task.wait(); logo.Image = uri end)
+                end
+                mono.Visible = true
+                task.wait(0.4)
+            end
+        end)
         local dot = mk("Frame", {Name = "OnlineDot", Size = UDim2.fromOffset(11, 11), Position = UDim2.new(1, -9, 1, -9),
             BackgroundColor3 = Color3.fromRGB(70, 230, 150), BorderSizePixel = 0}, ring)
         mk("UICorner", {CornerRadius = UDim.new(1, 0)}, dot)
@@ -2853,13 +2872,12 @@ print("자유롭게 스스로 선택을 내리십시오(현명한 판단을 내�
 
         -- destellos (solo rangos)
         if rank then
-            local spots = {{0.52, 0.16, 0}, {0.86, 0.62, 0.7}, {0.30, 0.82, 1.3}}
+            local spots = {{0.52, 0.16, 0}, {0.86, 0.66, 0.7}, {0.30, 0.84, 1.3}}
             for _, sp in ipairs(spots) do
-                local star = mk("TextLabel", {BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromScale(sp[1], sp[2]), Size = UDim2.fromOffset(12, 12), Font = Enum.Font.GothamBlack,
-                    Text = "✦", TextSize = 11, TextColor3 = pal.b, TextTransparency = 1}, card)
+                local star = mk("Frame", {BackgroundColor3 = pal.b, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromScale(sp[1], sp[2]), Size = UDim2.fromOffset(6, 6), Rotation = 45, BackgroundTransparency = 1}, card)
                 task.delay(sp[3], function()
-                    if star.Parent then loop(star, {1.1}, {TextTransparency = 0.05}) end
+                    if star.Parent then loop(star, {1.1}, {BackgroundTransparency = 0.1, Size = UDim2.fromOffset(8, 8)}) end
                 end)
             end
         end
