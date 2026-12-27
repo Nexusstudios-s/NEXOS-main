@@ -18,22 +18,18 @@ local saveConfig = VH.Config.saveConfig
 local THEME = "Apple Glass"
 
 local function default(k, v) if S[k] == nil then S[k] = v end end
-default("FloatingOrbs", true)
+default("FloatingOrbsV2", false)   -- apagadas por defecto (el usuario las encontro feas)
 default("OrbCount", 3)          -- bolitas por ventana
 default("OrbSpeed", 100)        -- %
 default("OrbStyle", "Aurora")
 default("GlassBlur", 14)        -- 0 = sin desenfoque
-default("GlassOpacity", 55)     -- % de cristal (mas = mas transparente)
+default("GlassAlpha", 80)     -- % de cristal (mas = mas transparente)
 default("GlassMode", "Claro")   -- "Claro" = Liquid Glass plateado (como iOS 26) | "Oscuro"
 local function isLight() return S.GlassMode ~= "Oscuro" end
 
-UI.themeColors[THEME] = Color3.fromRGB(10, 132, 255)
+UI.themeColors[THEME] = Color3.fromRGB(98, 130, 224)
 local function setThemeGradient()
-    if isLight() then
-        UI.themeGradients[THEME] = {Color3.fromRGB(250, 251, 254), Color3.fromRGB(196, 205, 224)}
-    else
-        UI.themeGradients[THEME] = {Color3.fromRGB(10, 132, 255), Color3.fromRGB(94, 92, 230)}
-    end
+    UI.themeGradients[THEME] = {Color3.fromRGB(98, 130, 224), Color3.fromRGB(98, 130, 224)}
 end
 setThemeGradient()
 
@@ -62,22 +58,50 @@ local function root() return _G.NexOs_ScreenGui end
 -- ---------------------------------------------------------------- piel de cristal
 local SKIP_NAMES = {ActiveBar = true, Star = true, Knob = true, Thumb = true, Dot = true}
 
+local enforcing = false
+local function targetFor(inst, bt)
+    local glass = (S.GlassAlpha or 80) / 100            -- 0.3 .. 0.97
+    if inst:IsA("TextBox") then return math.max(bt, math.clamp(glass - 0.2, 0.4, 0.85)) end
+    return math.max(bt, glass)
+end
+
 local function glassify(inst)
     if orig[inst] then return end
+    if inst:GetAttribute("NxOrb") then return end
     if inst:IsA("ImageLabel") and (inst.Name == "CarbonBg" or inst:GetAttribute("CarbonMode") ~= nil) then
         orig[inst] = {vis = inst.Visible}
         inst.Visible = false
-    elseif inst.Name == "GalaxyStarContainer" and inst:IsA("Frame") then
+        return
+    end
+    if inst.Name == "GalaxyStarContainer" and inst:IsA("Frame") then
         orig[inst] = {vis = inst.Visible}
         inst.Visible = false
+        return
     end
+    if not inst:IsA("GuiObject") or SKIP_NAMES[inst.Name] or inst.Name:find("^Nx") then return end
+    local bt = inst.BackgroundTransparency
+    if bt >= 0.97 or lum(inst.BackgroundColor3) > 0.3 then return end
+    local o = {bt = bt, bg = inst.BackgroundColor3}
+    orig[inst] = o
+    inst.BackgroundTransparency = targetFor(inst, bt)
+    -- el menu anima la transparencia en hover/toggle: la volvemos a fijar para que siga siendo cristal
+    o.conn = inst:GetPropertyChangedSignal("BackgroundTransparency"):Connect(function()
+        if enforcing or not isApple() then return end
+        local want = targetFor(inst, inst.BackgroundTransparency)
+        if inst.BackgroundTransparency < want and inst.BackgroundTransparency < 0.97 then
+            enforcing = true
+            inst.BackgroundTransparency = want
+            enforcing = false
+        end
+    end)
 end
 
 local function unglassifyAll()
     for inst, o in pairs(orig) do
         if inst and inst.Parent then
+            if o.conn then o.conn:Disconnect() end
             pcall(function()
-                if o.bg then inst.BackgroundColor3 = o.bg; inst.BackgroundTransparency = o.bt end
+                if o.bg then inst.BackgroundTransparency = o.bt end
                 if o.tc then inst.TextColor3 = o.tc; inst.TextStrokeTransparency = o.ts end
                 if o.vis ~= nil then inst.Visible = o.vis end
             end)
@@ -91,14 +115,14 @@ local function addStroke(win)
     local st = Instance.new("UIStroke")
     st.Name = "NxGlassStroke"
     st.Color = Color3.fromRGB(255, 255, 255)
-    st.Transparency = isLight() and 0.2 or 0.65
-    st.Thickness = 1.5
+    st.Transparency = 0.7
+    st.Thickness = 1
     st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     st.Parent = win
     if not win:FindFirstChild("NxGlassSheenFrame") then
         -- reflejo diagonal plateado por ENCIMA del fondo y DEBAJO del contenido (el texto no se toca)
-        local base = isLight() and 0.55 or 0.88                       -- transparencia al inicio del reflejo
-        local boost = ((S.GlassOpacity or 55) - 55) / 100 * 0.3       -- el slider lo sube o baja
+        local base = isLight() and 0.90 or 0.95                       -- transparencia al inicio del reflejo
+        local boost = ((S.GlassAlpha or 80) - 80) / 100 * 0.3       -- el slider lo sube o baja
         local g = Instance.new("UIGradient")
         g.Name = "NxGlassSheen"
         g.Rotation = 35
@@ -193,7 +217,7 @@ end
 
 local function buildOrbs()
     clearOrbs()
-    if S.FloatingOrbs == false or not (isApple() or isGalaxy()) then return end
+    if S.FloatingOrbsV2 ~= true or not (isApple() or isGalaxy()) then return end
     local g = root()
     if not g then return end
     if isGalaxy() then
@@ -306,11 +330,24 @@ end
 VH.AppleGlass = {refresh = refresh}
 
 -- el motor de temas / transparencia puede reponer fondos: reaplicamos despues de cada cambio
+local savedGradient
 local function wrap(name)
     local f = UI[name]
     if type(f) ~= "function" or UI["_nxAG_" .. name] then return end
     UI["_nxAG_" .. name] = true
     UI[name] = function(...)
+        if name == "applyThemeColor" then
+            local want = ...
+            want = want or S.ThemeColor
+            if want == THEME then
+                -- header en color solido: nada de degradados arcoiris que se mueven
+                if not savedGradient then savedGradient = S.ThemeGradientStyle or "Linear Gradient" end
+                S.ThemeGradientStyle = "Solid Color"
+            elseif savedGradient then
+                S.ThemeGradientStyle = savedGradient
+                savedGradient = nil
+            end
+        end
         local r = table.pack(f(...))
         task.defer(refresh)
         return table.unpack(r, 1, r.n)
@@ -357,17 +394,17 @@ end, function(drawer)
         if isApple() then UI.applyThemeColor(THEME) else task.defer(refresh) end
         saveConfig()
     end)
-    UI.addSliderOption(drawer, "Brillo del cristal (%)", 0, 100, S.GlassOpacity, function(v)
-        S.GlassOpacity = v
-        removeStrokes(); task.defer(refresh); saveConfig()
+    UI.addSliderOption(drawer, "Transparencia del cristal (%)", 30, 97, S.GlassAlpha, function(v)
+        S.GlassAlpha = v
+        unglassifyAll(); removeStrokes(); task.defer(refresh); saveConfig()
     end)
     UI.addSliderOption(drawer, "Desenfoque del juego", 0, 24, S.GlassBlur, function(v)
         S.GlassBlur = v
         setBlur(false); task.defer(function() setBlur(isApple() and State.uiVisible ~= false) end); saveConfig()
     end)
     UI.addSectionHeader(drawer, "Bolitas flotantes (Apple Glass y Galaxy)")
-    UI.addToggleOption(drawer, "Mostrar bolitas", S.FloatingOrbs ~= false, function(v)
-        S.FloatingOrbs = v; refresh(); saveConfig()
+    UI.addToggleOption(drawer, "Mostrar bolitas", S.FloatingOrbsV2 == true, function(v)
+        S.FloatingOrbsV2 = v; refresh(); saveConfig()
     end)
     UI.addDropdownOption(drawer, "Paleta", ORB_STYLE_NAMES, table.find(ORB_STYLE_NAMES, S.OrbStyle) or 1, function(_, opt)
         S.OrbStyle = opt; refresh(); saveConfig()
@@ -380,4 +417,4 @@ end, function(drawer)
     end)
 end, false)
 
-task.delay(1.5, refresh)
+task.delay(1.5, function() if isApple() then UI.applyThemeColor(THEME) else refresh() end end)
