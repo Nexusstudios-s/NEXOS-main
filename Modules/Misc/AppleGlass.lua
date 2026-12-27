@@ -22,11 +22,20 @@ default("FloatingOrbs", true)
 default("OrbCount", 3)          -- bolitas por ventana
 default("OrbSpeed", 100)        -- %
 default("OrbStyle", "Aurora")
-default("GlassBlur", 10)        -- 0 = sin desenfoque
+default("GlassBlur", 14)        -- 0 = sin desenfoque
 default("GlassOpacity", 55)     -- % de cristal (mas = mas transparente)
+default("GlassMode", "Claro")   -- "Claro" = Liquid Glass plateado (como iOS 26) | "Oscuro"
+local function isLight() return S.GlassMode ~= "Oscuro" end
 
 UI.themeColors[THEME] = Color3.fromRGB(10, 132, 255)
-UI.themeGradients[THEME] = {Color3.fromRGB(10, 132, 255), Color3.fromRGB(94, 92, 230)}
+local function setThemeGradient()
+    if isLight() then
+        UI.themeGradients[THEME] = {Color3.fromRGB(250, 251, 254), Color3.fromRGB(196, 205, 224)}
+    else
+        UI.themeGradients[THEME] = {Color3.fromRGB(10, 132, 255), Color3.fromRGB(94, 92, 230)}
+    end
+end
+setThemeGradient()
 
 local ORB_STYLES = {
     ["Aurora"]   = {{10, 132, 255}, {191, 90, 242}, {50, 215, 215}, {255, 105, 180}},
@@ -51,6 +60,8 @@ local function root() return _G.NexOs_ScreenGui end
 -- ---------------------------------------------------------------- piel de cristal
 local SKIP_NAMES = {ActiveBar = true, Star = true, Knob = true, Thumb = true, Dot = true}
 
+local TEXT_DARK = Color3.fromRGB(28, 30, 40)
+
 local function glassify(inst)
     if orig[inst] then return end
     if inst:GetAttribute("NxOrb") then return end
@@ -64,16 +75,37 @@ local function glassify(inst)
         inst.Visible = false
         return
     end
-    if not inst:IsA("GuiObject") or inst:IsA("TextBox") or SKIP_NAMES[inst.Name] then return end
-    if inst.Name:find("^Nx") then return end
-    local bt = inst.BackgroundTransparency
-    if bt >= 0.97 then return end
-    local c = inst.BackgroundColor3
-    if lum(c) > 0.26 then return end
-    orig[inst] = {bg = c, bt = bt}
-    local glass = (S.GlassOpacity or 55) / 100            -- 0..1
-    inst.BackgroundColor3 = Color3.new(c.R * 0.55 + 0.11, c.G * 0.55 + 0.12, c.B * 0.55 + 0.18)
-    inst.BackgroundTransparency = math.clamp(0.20 + bt * 0.4 + glass * 0.5, 0.25, 0.92)
+    if not inst:IsA("GuiObject") or SKIP_NAMES[inst.Name] or inst.Name:find("^Nx") then return end
+    local light = isLight()
+    local o = {}
+    -- fondo
+    if not inst:IsA("TextBox") then
+        local bt = inst.BackgroundTransparency
+        local c = inst.BackgroundColor3
+        if bt < 0.97 and lum(c) <= 0.26 then
+            o.bg, o.bt = c, bt
+            local glass = (S.GlassOpacity or 55) / 100
+            if light then
+                -- cristal blanco/plateado: mas claro cuanto mas "elevado" era el original
+                local v = 0.86 + lum(c) * 0.5
+                inst.BackgroundColor3 = Color3.new(v - 0.015, v, math.min(1, v + 0.03))
+                inst.BackgroundTransparency = math.clamp(0.30 + bt * 0.25 + glass * 0.35, 0.32, 0.88)
+            else
+                inst.BackgroundColor3 = Color3.new(c.R * 0.55 + 0.11, c.G * 0.55 + 0.12, c.B * 0.55 + 0.18)
+                inst.BackgroundTransparency = math.clamp(0.20 + bt * 0.4 + glass * 0.5, 0.25, 0.92)
+            end
+        end
+    end
+    -- texto: en modo claro el texto blanco pasa a gris oscuro para que se lea sobre el cristal
+    if light and (inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox")) then
+        local tc = inst.TextColor3
+        if lum(tc) > 0.72 then
+            o.tc, o.ts = tc, inst.TextStrokeTransparency
+            inst.TextColor3 = TEXT_DARK
+            inst.TextStrokeTransparency = 1
+        end
+    end
+    if next(o) then orig[inst] = o end
 end
 
 local function unglassifyAll()
@@ -81,6 +113,7 @@ local function unglassifyAll()
         if inst and inst.Parent then
             pcall(function()
                 if o.bg then inst.BackgroundColor3 = o.bg; inst.BackgroundTransparency = o.bt end
+                if o.tc then inst.TextColor3 = o.tc; inst.TextStrokeTransparency = o.ts end
                 if o.vis ~= nil then inst.Visible = o.vis end
             end)
         end
@@ -93,17 +126,40 @@ local function addStroke(win)
     local st = Instance.new("UIStroke")
     st.Name = "NxGlassStroke"
     st.Color = Color3.fromRGB(255, 255, 255)
-    st.Transparency = 0.78
-    st.Thickness = 1
+    st.Transparency = isLight() and 0.15 or 0.78
+    st.Thickness = isLight() and 1.5 or 1
     st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     st.Parent = win
+    if isLight() and not win:FindFirstChild("NxGlassSheenFrame") then
+        -- reflejo diagonal como el cristal liquido de iOS 26
+        local g = Instance.new("UIGradient")
+        g.Name = "NxGlassSheen"
+        g.Rotation = 35
+        g.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(205, 212, 228))
+        g.Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(0.5, 0.88), NumberSequenceKeypoint.new(1, 0.7)
+        })
+        local f = Instance.new("Frame")
+        f.Name = "NxGlassSheenFrame"
+        f:SetAttribute("NxOrb", true)
+        f.Size = UDim2.fromScale(1, 1)
+        f.BackgroundColor3 = Color3.new(1, 1, 1)
+        f.BackgroundTransparency = 0
+        f.BorderSizePixel = 0
+        f.ZIndex = 0
+        f.Active = false
+        local cr = win:FindFirstChildOfClass("UICorner")
+        if cr then Instance.new("UICorner", f).CornerRadius = cr.CornerRadius end
+        g.Parent = f
+        f.Parent = win
+    end
 end
 
 local function removeStrokes()
     local g = root()
     if not g then return end
     for _, d in ipairs(g:GetDescendants()) do
-        if d.Name == "NxGlassStroke" then pcall(function() d:Destroy() end) end
+        if d.Name == "NxGlassStroke" or d.Name == "NxGlassSheenFrame" then pcall(function() d:Destroy() end) end
     end
 end
 
@@ -141,7 +197,7 @@ local function makeOrbLayer(parent, zindex)
         group.ZIndex = zindex
         group.Parent = layer
         -- 3 capas concentricas = bola con halo suave
-        for k, spec in ipairs({{1, 0.93}, {0.72, 0.88}, {0.44, 0.82}}) do
+        for k, spec in ipairs(isLight() and {{1, 0.90}, {0.72, 0.84}, {0.44, 0.76}} or {{1, 0.93}, {0.72, 0.88}, {0.44, 0.82}}) do
             local f = Instance.new("Frame")
             f:SetAttribute("NxOrb", true)
             f.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -315,6 +371,13 @@ end, function(drawer)
     end)
     UI.addButtonOption(drawer, "Volver a Galaxy", function()
         UI.applyThemeColor("Galaxy"); saveConfig()
+    end)
+    UI.addDropdownOption(drawer, "Modo", {"Claro", "Oscuro"}, isLight() and 1 or 2, function(_, opt)
+        S.GlassMode = opt
+        setThemeGradient()
+        unglassifyAll(); removeStrokes(); clearOrbs()
+        if isApple() then UI.applyThemeColor(THEME) else task.defer(refresh) end
+        saveConfig()
     end)
     UI.addSliderOption(drawer, "Cristal (transparencia %)", 0, 100, S.GlassOpacity, function(v)
         S.GlassOpacity = v
