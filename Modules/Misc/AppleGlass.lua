@@ -51,6 +51,8 @@ local orbLayers = {}                             -- {layer=Frame, orbs={...}}
 local skinConn
 local blur
 
+local rawApplyTransparency = UI.applyTransparencyMode
+local saved = nil   -- ajustes de UI que cambiamos y hay que devolver
 local function isApple() return S.ThemeColor == THEME end
 local function isGalaxy() return S.ThemeColor == "Galaxy" end
 local function lum(c) return c.R * 0.299 + c.G * 0.587 + c.B * 0.114 end
@@ -60,52 +62,15 @@ local function root() return _G.NexOs_ScreenGui end
 -- ---------------------------------------------------------------- piel de cristal
 local SKIP_NAMES = {ActiveBar = true, Star = true, Knob = true, Thumb = true, Dot = true}
 
-local TEXT_DARK = Color3.fromRGB(28, 30, 40)
-
 local function glassify(inst)
     if orig[inst] then return end
-    if inst:GetAttribute("NxOrb") then return end
-    if inst:IsA("ImageLabel") and inst:GetAttribute("CarbonMode") ~= nil then
+    if inst:IsA("ImageLabel") and (inst.Name == "CarbonBg" or inst:GetAttribute("CarbonMode") ~= nil) then
         orig[inst] = {vis = inst.Visible}
         inst.Visible = false
-        return
-    end
-    if inst.Name == "GalaxyStarContainer" and inst:IsA("Frame") then
+    elseif inst.Name == "GalaxyStarContainer" and inst:IsA("Frame") then
         orig[inst] = {vis = inst.Visible}
         inst.Visible = false
-        return
     end
-    if not inst:IsA("GuiObject") or SKIP_NAMES[inst.Name] or inst.Name:find("^Nx") then return end
-    local light = isLight()
-    local o = {}
-    -- fondo
-    if not inst:IsA("TextBox") then
-        local bt = inst.BackgroundTransparency
-        local c = inst.BackgroundColor3
-        if bt < 0.97 and lum(c) <= 0.26 then
-            o.bg, o.bt = c, bt
-            local glass = (S.GlassOpacity or 55) / 100
-            if light then
-                -- cristal blanco/plateado: mas claro cuanto mas "elevado" era el original
-                local v = 0.86 + lum(c) * 0.5
-                inst.BackgroundColor3 = Color3.new(v - 0.015, v, math.min(1, v + 0.03))
-                inst.BackgroundTransparency = math.clamp(0.30 + bt * 0.25 + glass * 0.35, 0.32, 0.88)
-            else
-                inst.BackgroundColor3 = Color3.new(c.R * 0.55 + 0.11, c.G * 0.55 + 0.12, c.B * 0.55 + 0.18)
-                inst.BackgroundTransparency = math.clamp(0.20 + bt * 0.4 + glass * 0.5, 0.25, 0.92)
-            end
-        end
-    end
-    -- texto: en modo claro el texto blanco pasa a gris oscuro para que se lea sobre el cristal
-    if light and (inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox")) then
-        local tc = inst.TextColor3
-        if lum(tc) > 0.72 then
-            o.tc, o.ts = tc, inst.TextStrokeTransparency
-            inst.TextColor3 = TEXT_DARK
-            inst.TextStrokeTransparency = 1
-        end
-    end
-    if next(o) then orig[inst] = o end
 end
 
 local function unglassifyAll()
@@ -126,25 +91,28 @@ local function addStroke(win)
     local st = Instance.new("UIStroke")
     st.Name = "NxGlassStroke"
     st.Color = Color3.fromRGB(255, 255, 255)
-    st.Transparency = isLight() and 0.15 or 0.78
-    st.Thickness = isLight() and 1.5 or 1
+    st.Transparency = isLight() and 0.2 or 0.65
+    st.Thickness = 1.5
     st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
     st.Parent = win
-    if isLight() and not win:FindFirstChild("NxGlassSheenFrame") then
-        -- reflejo diagonal como el cristal liquido de iOS 26
+    if not win:FindFirstChild("NxGlassSheenFrame") then
+        -- reflejo diagonal plateado por ENCIMA del fondo y DEBAJO del contenido (el texto no se toca)
+        local base = isLight() and 0.55 or 0.88                       -- transparencia al inicio del reflejo
+        local boost = ((S.GlassOpacity or 55) - 55) / 100 * 0.3       -- el slider lo sube o baja
         local g = Instance.new("UIGradient")
         g.Name = "NxGlassSheen"
         g.Rotation = 35
-        g.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(205, 212, 228))
+        g.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 200, 222))
         g.Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(0.5, 0.88), NumberSequenceKeypoint.new(1, 0.7)
+            NumberSequenceKeypoint.new(0, math.clamp(base - boost, 0.2, 0.97)),
+            NumberSequenceKeypoint.new(0.5, math.clamp(base + 0.22 - boost, 0.3, 0.98)),
+            NumberSequenceKeypoint.new(1, math.clamp(base + 0.08 - boost, 0.25, 0.98)),
         })
         local f = Instance.new("Frame")
         f.Name = "NxGlassSheenFrame"
         f:SetAttribute("NxOrb", true)
         f.Size = UDim2.fromScale(1, 1)
         f.BackgroundColor3 = Color3.new(1, 1, 1)
-        f.BackgroundTransparency = 0
         f.BorderSizePixel = 0
         f.ZIndex = 0
         f.Active = false
@@ -304,6 +272,11 @@ local function refresh()
     applying = true
     local ok, err = pcall(function()
         if isApple() then
+            if not saved then
+                saved = {carbon = S.PanelCarbonBg, mode = S.UITransparencyMode or "Classic"}
+            end
+            S.PanelCarbonBg = false
+            if rawApplyTransparency then pcall(rawApplyTransparency, "See-Through") end
             skinAll()
             if not skinConn then
                 local g = root()
@@ -317,6 +290,11 @@ local function refresh()
             if skinConn then skinConn:Disconnect(); skinConn = nil end
             unglassifyAll()
             removeStrokes()
+            if saved then
+                S.PanelCarbonBg = saved.carbon
+                if rawApplyTransparency then pcall(rawApplyTransparency, saved.mode) end
+                saved = nil
+            end
         end
         buildOrbs()
         setBlur(isApple() and State.uiVisible ~= false)
@@ -372,16 +350,16 @@ end, function(drawer)
     UI.addButtonOption(drawer, "Volver a Galaxy", function()
         UI.applyThemeColor("Galaxy"); saveConfig()
     end)
-    UI.addDropdownOption(drawer, "Modo", {"Claro", "Oscuro"}, isLight() and 1 or 2, function(_, opt)
-        S.GlassMode = opt
+    UI.addDropdownOption(drawer, "Modo", {"Plateado", "Humo"}, isLight() and 1 or 2, function(_, opt)
+        S.GlassMode = (opt == "Humo") and "Oscuro" or "Claro"
         setThemeGradient()
         unglassifyAll(); removeStrokes(); clearOrbs()
         if isApple() then UI.applyThemeColor(THEME) else task.defer(refresh) end
         saveConfig()
     end)
-    UI.addSliderOption(drawer, "Cristal (transparencia %)", 0, 100, S.GlassOpacity, function(v)
+    UI.addSliderOption(drawer, "Brillo del cristal (%)", 0, 100, S.GlassOpacity, function(v)
         S.GlassOpacity = v
-        unglassifyAll(); task.defer(refresh); saveConfig()
+        removeStrokes(); task.defer(refresh); saveConfig()
     end)
     UI.addSliderOption(drawer, "Desenfoque del juego", 0, 24, S.GlassBlur, function(v)
         S.GlassBlur = v
