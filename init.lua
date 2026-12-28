@@ -345,7 +345,7 @@ local Modules = {
     "Modules/Misc/UIPolish",
     "Modules/Misc/CommandBar",
     "Modules/Misc/ServerBrowser",
-    "Modules/Player/PlayerCard", "Modules/Render/Wallhack", "Modules/World/AutoFarm", "Modules/Misc/ChatBridge", "Modules/Movement/FlyCarry", "Modules/Combat/AutoKill", "Modules/Troll/TrollHub", "Modules/Movement/FlightTrail", "Modules/Render/FPSCounter", "Modules/Misc/AppleGlass", "Modules/Player/AvatarAssets", "Modules/Player/SpoofShare"
+    "Modules/Player/PlayerCard", "Modules/Render/Wallhack", "Modules/World/AutoFarm", "Modules/Misc/ChatBridge", "Modules/Movement/FlyCarry", "Modules/Combat/AutoKill", "Modules/Troll/TrollHub", "Modules/Movement/FlightTrail", "Modules/Render/FPSCounter", "Modules/Misc/AppleGlass", "Modules/Player/AvatarAssets"
 }
 
 local success, err = pcall(function()

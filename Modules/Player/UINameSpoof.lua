@@ -332,6 +332,174 @@ Utils.registerCleanup("UINameSpoof", function()
     clearHooks()
 end)
 
+-- ===== Compartir el nombre falso con otros usuarios de NexOs (Supabase: nx_names) =====
+-- Corre Supabase/supabase_names.sql una vez. Solo lo ven usuarios con el menu, en tu mismo servidor.
+local SpoofShareAPI = {}
+do
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local SUPABASE_URL = "https://pokoeanuojxpuaujnmzh.supabase.co"
+local SUPABASE_KEY = "sb_publishable_0GpwqGwukNbNYKhVkZupeg_1Df5frWm"
+local TABLE = "nx_names"
+local KEEPALIVE, STALE = 25, 100
+local BILL = "NexOsSpoofName"
+
+if S.ShareSpoofName == nil then S.ShareSpoofName = true end
+
+local httpRequest = request or http_request or (syn and syn.request) or (http and http.request)
+
+local function rest(method, path, body, prefer)
+    if not httpRequest then return nil end
+    local headers = { apikey = SUPABASE_KEY }
+    if prefer then headers.Prefer = prefer end
+    local args = { Url = SUPABASE_URL .. "/rest/v1/" .. path, Method = method, Headers = headers, Timeout = 10 }
+    if body then
+        headers["Content-Type"] = "application/json"
+        args.Body = HttpService:JSONEncode(body)
+    end
+    local ok, res = pcall(httpRequest, args)
+    if not ok or type(res) ~= "table" then return nil end
+    local code = tonumber(res.StatusCode or res.Status or res.status_code) or 0
+    if code < 200 or code >= 300 then
+        if not State._spoofShareWarned then
+            State._spoofShareWarned = true
+            warn("[SpoofShare] Supabase respondio " .. tostring(code) .. " (corre Supabase/supabase_names.sql en el SQL Editor)")
+        end
+        return nil
+    end
+    return res.Body or res.body or true
+end
+
+local function myFakeName()
+    if not (S.RandomizeUIText and S.ShareSpoofName ~= false) then return nil end
+    local t = tostring(S.CustomUIText or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if t == "" then t = "Guest" end
+    return t:sub(1, 30)
+end
+
+local lastSent, lastPush = nil, 0
+local function push(force)
+    if State.networkPaused then return end
+    local name = myFakeName()
+    local sig = name or "\0off"
+    if not force and sig == lastSent and os.clock() - lastPush < KEEPALIVE then return end
+    if name == nil and lastSent == "\0off" and not force then return end
+    lastSent, lastPush = sig, os.clock()
+    task.spawn(function()
+        rest("POST", TABLE .. "?on_conflict=username", {
+            username = LP.Name, job_id = game.JobId, active = name ~= nil, fake_name = name or "",
+        }, "resolution=merge-duplicates,return=minimal")
+    end)
+end
+
+-- ------------------------------------------------------------ dibujar los nombres de otros
+local shown = {}   -- [username] = { bill, hum, prevDisplay, name }
+
+local function clearFor(username)
+    local e = shown[username]
+    shown[username] = nil
+    if not e then return end
+    pcall(function() if e.bill then e.bill:Destroy() end end)
+    pcall(function() if e.hum and e.hum.Parent and e.prevDisplay then e.hum.DisplayDistanceType = e.prevDisplay end end)
+end
+
+local function build(head, text)
+    local bill = Instance.new("BillboardGui")
+    bill.Name = BILL
+    bill.Adornee = head
+    bill.Size = UDim2.fromOffset(200, 26)
+    bill.StudsOffsetWorldSpace = Vector3.new(0, 2.35, 0)
+    bill.AlwaysOnTop = false
+    bill.MaxDistance = 100
+    bill.LightInfluence = 0
+    bill.ResetOnSpawn = false
+    local lbl = Instance.new("TextLabel")
+    lbl.Name = "Name"
+    lbl.BackgroundTransparency = 1
+    lbl.Size = UDim2.fromScale(1, 1)
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 16
+    lbl.TextColor3 = Color3.new(1, 1, 1)
+    lbl.TextStrokeTransparency = 0.5
+    lbl.Text = text
+    lbl.Parent = bill
+    bill.Parent = head
+    return bill
+end
+
+local function show(username, text)
+    local plr = Players:FindFirstChild(username)
+    local char = plr and plr.Character
+    local head = char and char:FindFirstChild("Head")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not head or not hum then return end
+    local e = shown[username]
+    if e and e.bill and e.bill.Parent == head then
+        if e.name ~= text then e.name = text; local l = e.bill:FindFirstChild("Name"); if l then l.Text = text end end
+        return
+    end
+    clearFor(username)
+    local prev = hum.DisplayDistanceType
+    pcall(function() hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end)   -- oculta el nombre real (solo en TU pantalla)
+    shown[username] = { bill = build(head, text), hum = hum, prevDisplay = prev, name = text }
+end
+
+local function isoAgo(sec) return os.date("!%Y-%m-%dT%H:%M:%SZ", os.time() - sec) end
+
+local function poll()
+    if State.networkPaused then return end
+    local body = rest("GET", string.format("%s?job_id=eq.%s&active=eq.true&updated_at=gt.%s&select=username,fake_name&limit=50",
+        TABLE, game.JobId, isoAgo(STALE)))
+    if type(body) ~= "string" then return end
+    local ok, rows = pcall(HttpService.JSONDecode, HttpService, body)
+    if not ok or type(rows) ~= "table" then return end
+    local seen = {}
+    for _, row in ipairs(rows) do
+        local u, n = row.username, row.fake_name
+        if type(u) == "string" and u ~= LP.Name and type(n) == "string" and n ~= "" then
+            seen[u] = true
+            show(u, n:sub(1, 30))
+        end
+    end
+    for u in pairs(table.clone(shown)) do if not seen[u] then clearFor(u) end end
+end
+
+-- repara tras reaparecer (cuando el personaje cambia, el billboard se pierde)
+task.spawn(function()
+    local t = 0
+    while State.uiRunning ~= false do
+        task.wait(1)
+        t = t + 1
+        for u, e in pairs(table.clone(shown)) do
+            local plr = Players:FindFirstChild(u)
+            local head = plr and plr.Character and plr.Character:FindFirstChild("Head")
+            if not plr or not head or not e.bill or e.bill.Parent ~= head then
+                local name = e.name
+                clearFor(u)
+                if plr and head then show(u, name) end
+            end
+        end
+        if S.ShareSpoofName ~= false or lastSent ~= "\0off" then push(false) end
+        if t % 4 == 0 and S.ShareSpoofName ~= false then pcall(poll) end
+    end
+end)
+
+Utils.registerCleanup("SpoofShare", function()
+    for u in pairs(table.clone(shown)) do clearFor(u) end
+    lastSent = nil
+    push(true)   -- marca inactivo
+end)
+
+
+SpoofShareAPI.set = function(v)
+    S.ShareSpoofName = v
+    if not v then for u in pairs(table.clone(shown)) do clearFor(u) end end
+    push(true)
+    saveConfig()
+end
+task.defer(function() push(true) end)
+end
+
 registerModule("Player", "UI Name Spoof", 160, 50, true, S.RandomizeUIText, function(v)
     S.RandomizeUIText = v
     if v then
@@ -350,6 +518,21 @@ end, function(drawer)
         end
         saveConfig()
     end)
+    UI.addToggleOption(drawer, "Compartir con usuarios NexOs (que todos ellos lo vean)", S.ShareSpoofName ~= false, function(v)
+        SpoofShareAPI.set(v)
+    end)
+    do
+        local note = UI.addCustomFrameOption and UI.addCustomFrameOption(drawer, 34)
+        if note then
+            local t = Instance.new("TextLabel")
+            t.Size = UDim2.new(1, -12, 1, 0); t.Position = UDim2.fromOffset(6, 0)
+            t.BackgroundTransparency = 1; t.Font = Enum.Font.GothamBold; t.TextSize = 11
+            t.TextColor3 = Color3.fromRGB(255, 208, 64); t.TextWrapped = true
+            t.TextXAlignment = Enum.TextXAlignment.Left
+            t.Text = "Solo lo ven los que tienen NexOs. Requiere correr supabase_names.sql una vez."
+            t.Parent = note
+        end
+    end
     S.CustomUIText = S.CustomUIText or ""
     if spoofBox and spoofBox.Set then spoofBox.Set(S.CustomUIText) end
 end, false)
