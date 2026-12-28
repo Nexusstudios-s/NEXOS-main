@@ -1808,30 +1808,42 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 myHRP.AssemblyLinearVelocity = Vector3.zero
                 myHRP.AssemblyAngularVelocity = Vector3.zero
             end
-            -- Golpe sin teletransporte: si ya estas pegado no te mueve; si quedas a unos studs,
-            -- te acerca un paso corto hacia el hasta tocarlo y manda la velocidad hacia el.
+            -- SIN teletransporte ni lunge: tu te acercas caminando; el golpe solo se activa cuando
+            -- ya estas pegado (CONTACT studs) y nunca mueve tu CFrame.
+            local CONTACT = 4.5
+            local function groundSpring()
+                local rp = RaycastParams.new()
+                rp.FilterType = Enum.RaycastFilterType.Exclude
+                rp.FilterDescendantsInstances = {myChar}
+                local floorHit = Workspace:Raycast(myHRP.Position + Vector3.new(0, 3, 0), Vector3.new(0, -80, 0), rp)
+                if floorHit then
+                    return math.clamp(((floorHit.Position.Y + 3) - myHRP.Position.Y) * 25, -80, 80)
+                end
+                return -25
+            end
+            local function limitedHoriz(vy)
+                local v = myHRP.AssemblyLinearVelocity
+                local h = Vector3.new(v.X, 0, v.Z)
+                local maxH = math.max((myHum and myHum.WalkSpeed or 16) * 1.5, 30)
+                if h.Magnitude > maxH then h = h.Unit * maxH end
+                myHRP.AssemblyLinearVelocity = Vector3.new(h.X, vy, h.Z)
+            end
             local function hit(tHRP)
-                local tp = tHRP.Position
-                local mp = myHRP.Position
+                local tp, mp = tHRP.Position, myHRP.Position
                 local flat = Vector3.new(tp.X - mp.X, 0, tp.Z - mp.Z)
-                local dist = flat.Magnitude
-                if dist < 0.05 then flat = myHRP.CFrame.LookVector; flat = Vector3.new(flat.X, 0, flat.Z) end
+                if flat.Magnitude < 0.05 then flat = myHRP.CFrame.LookVector; flat = Vector3.new(flat.X, 0, flat.Z) end
                 if flat.Magnitude < 0.05 then flat = Vector3.new(0, 0, -1) end
                 flat = flat.Unit
-                if dist > 1.6 and flingPosIsSafe(tp) then
-                    local step = math.min(dist - 1.2, 8)
-                    local np = mp + flat * step
-                    myHRP.CFrame = CFrame.lookAt(np, np + flat)
-                end
                 State.flingKickTargetName = tHRP.Parent and tHRP.Parent.Name or "?"
                 local power = math.clamp(tonumber(S.FlingKickPower) or 25000, 4000, 60000)
                 if kickMode then
-                    -- Patada: velocidad moderada hacia el (la fuerte te mataba por velocidad).
-                    myHRP.AssemblyLinearVelocity = flat * (power * 0.3) + Vector3.new(0, power * 0.2, 0)
+                    -- Patada: empuje hacia el (sin subirte). RenderStepped anula tu velocidad antes de la fisica.
+                    myHRP.AssemblyLinearVelocity = flat * (power * 0.3) + Vector3.new(0, power * 0.1, 0)
                     myHRP.AssemblyAngularVelocity = Vector3.zero
-                    State.flingKickPulse = os.clock()   -- RenderStepped anula la velocidad antes de la fisica
+                    State.flingKickPulse = os.clock()
                 else
-                    myHRP.AssemblyLinearVelocity = flat * (power * 0.1) + Vector3.new(0, 800, 0)
+                    -- Giro: pegado al piso, caminas normal y solo gira tu personaje.
+                    limitedHoriz(groundSpring())
                     myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
                 end
             end
@@ -1839,7 +1851,8 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
             if flingKickTarget then
                 local tHRP, tHum = getHRPOf(flingKickTarget)
                 local alive = tHRP and tHum and tHum.Health > 0 and flingKickTarget.Parent
-                if not alive or (now - flingKickStart) > (tonumber(S.FlingKickTime) or 0.4) or tHRP.AssemblyLinearVelocity.Magnitude > 140 then
+                if not alive or (now - flingKickStart) > (tonumber(S.FlingKickTime) or 0.5) or tHRP.AssemblyLinearVelocity.Magnitude > 140
+                    or (tHRP.Position - myHRP.Position).Magnitude > CONTACT + 4 then
                     endHit(2)
                 else
                     hit(tHRP)
@@ -1853,7 +1866,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                         if hrp2 and hum2 and hum2.Health > 0 then
                             local d = (hrp2.Position - myHRP.Position).Magnitude
                             if d <= reach * 3 then anyNear = true end
-                            if d <= reach and (flingKickCooldown[p] or 0) <= now and flingPosIsSafe(hrp2.Position)
+                            if d <= CONTACT and (flingKickCooldown[p] or 0) <= now and flingPosIsSafe(hrp2.Position)
                                 and (not bestDist or d < bestDist) then
                                 bestPlayer, bestHRP, bestDist = p, hrp2, d
                             end
@@ -1869,8 +1882,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 elseif not kickMode and anyNear then
                     -- Alguien se acerca: gira a tope (sin ganar altura) para estar listo.
                     wasSelfFling = true
-                    local v = myHRP.AssemblyLinearVelocity
-                    myHRP.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
+                    limitedHoriz(groundSpring())
                     myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
                 elseif wasSelfFling then
                     releaseSelfFling()
