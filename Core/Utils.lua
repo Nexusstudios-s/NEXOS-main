@@ -2841,18 +2841,56 @@ end
 -- Algunos assets del catalogo son "envoltorios": el AnimationId real se obtiene con GetObjects.
 local function resolveCatalogAnimationId(assetId)
     local found
+    local uri = "rbxassetid://" .. assetId
+
     pcall(function()
-        local objs = game:GetObjects("rbxassetid://" .. assetId)
+        local objs = game:GetObjects(uri)
         for _, obj in ipairs(objs) do
-            if obj:IsA("Animation") and obj.AnimationId ~= "" then
+            if obj:IsA("Animation") and obj.AnimationId and obj.AnimationId ~= "" then
                 found = found or obj.AnimationId
             end
             for _, d in ipairs(obj:GetDescendants()) do
-                if d:IsA("Animation") and d.AnimationId ~= "" then
+                if d:IsA("Animation") and d.AnimationId and d.AnimationId ~= "" then
                     found = found or d.AnimationId
                 end
             end
             pcall(function() obj:Destroy() end)
+        end
+    end)
+    if found then return found end
+
+    pcall(function()
+        local asset = game:GetService("InsertService"):LoadAsset(tonumber(assetId))
+        if asset then
+            if asset:IsA("Animation") and asset.AnimationId and asset.AnimationId ~= "" then
+                found = found or asset.AnimationId
+            end
+            for _, d in ipairs(asset:GetDescendants()) do
+                if d:IsA("Animation") and d.AnimationId and d.AnimationId ~= "" then
+                    found = found or d.AnimationId
+                end
+            end
+            pcall(function() asset:Destroy() end)
+        end
+    end)
+    if found then return found end
+
+    pcall(function()
+        local character = Utils.getChar and Utils.getChar()
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if not humanoid or not humanoid.PlayEmoteAndGetAnimTrackById then return end
+        local desc = humanoid:FindFirstChildOfClass("HumanoidDescription")
+        if desc and desc.AddEmote then
+            pcall(function() desc:AddEmote("NexOsFlightResolver", tonumber(assetId)) end)
+        end
+        local ok, track = pcall(function()
+            return humanoid:PlayEmoteAndGetAnimTrackById(assetId)
+        end)
+        if ok and typeof(track) == "Instance" and track:IsA("AnimationTrack") then
+            if track.Animation and track.Animation.AnimationId and track.Animation.AnimationId ~= "" then
+                found = track.Animation.AnimationId
+            end
+            pcall(function() track:Stop() end)
         end
     end)
     return found
