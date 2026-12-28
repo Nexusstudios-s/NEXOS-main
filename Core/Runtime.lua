@@ -1149,29 +1149,45 @@ local function flingKickAt(myHRP, targetHRP, behindStuds)
     State.flingKickPulse = os.clock()   -- marca el pulso: el RenderStepped de abajo lo anula antes de que la fisica te mueva
 end
 
--- Golpe de Fling All: SOLO para "cerca de alguien". A diferencia de flingKickAt (que usa el
--- clasico truco de teletransportarte detras del objetivo), esto nunca mueve tu posicion, solo
--- te hace mirar al objetivo y te da un empuje MUY acotado (seguro) para activar el choque; el
--- objetivo recibe el lanzamiento real. Por eso ya no te tira al piso/vacio ni te mata.
-local FLING_ALL_SELF_SPEED = 85     -- studs/s: tu empuje (pequeno y seguro, nunca gigante)
-local FLING_ALL_TARGET_SPEED = 230  -- studs/s: lanzamiento que recibe el otro jugador
+-- Golpe de Fling All: UN SOLO impacto real por acercamiento (no un bucle de varios frames
+-- como antes). El lanzamiento de verdad en Roblox necesita que, por un instante, tu HRP se
+-- solape con el del objetivo a mucha velocidad (asi el motor de fisica los separa a los dos
+-- de golpe); por eso SI se solapa un instante, pero solo UNA vez y se deshace solo enseguida:
+-- se guarda tu sitio, se hace el golpe, y a los ~0.12s vuelves exactamente a donde estabas con
+-- tu velocidad en cero, pase lo que pase. Asi no te quedas acumulando velocidad ni cayendo.
 local function flingAllProximityKick(myHRP, targetHRP)
+    local power = math.clamp(tonumber(S.FlingKickPower) or 25000, 4000, 60000)
     local tp = targetHRP.Position
     local flat = Vector3.new(tp.X - myHRP.Position.X, 0, tp.Z - myHRP.Position.Z)
     if flat.Magnitude < 0.05 then flat = myHRP.CFrame.LookVector end
     flat = Vector3.new(flat.X, 0, flat.Z)
     if flat.Magnitude < 0.05 then flat = Vector3.new(0, 0, -1) end
     flat = flat.Unit
-    -- Solo rota para mirar al objetivo: tu POSICION nunca cambia (sin teletransporte).
-    myHRP.CFrame = CFrame.lookAt(myHRP.Position, myHRP.Position + flat)
-    myHRP.AssemblyLinearVelocity = flat * FLING_ALL_SELF_SPEED + Vector3.new(0, FLING_ALL_SELF_SPEED * 0.5, 0)
+
+    local home = myHRP.CFrame
+    local pos = (targetHRP.CFrame * CFrame.new(0, 0, 0.6)).Position
+    if not flingPosIsSafe(pos) or not flingPosIsSafe(tp) then return end
+
+    myHRP.CFrame = CFrame.lookAt(pos, pos + flat)
+    myHRP.AssemblyLinearVelocity = flat * (power * 0.5) + Vector3.new(0, power, 0)
     myHRP.AssemblyAngularVelocity = Vector3.zero
     pcall(function()
-        targetHRP.AssemblyLinearVelocity = flat * FLING_ALL_TARGET_SPEED + Vector3.new(0, FLING_ALL_TARGET_SPEED * 0.85, 0)
+        targetHRP.AssemblyLinearVelocity = flat * (power * 0.9) + Vector3.new(0, power * 1.1, 0)
     end)
     State.flingKickPulse = os.clock()
     State.flingKickTargetName = targetHRP.Parent and targetHRP.Parent.Name or "?"
     if VH.triggerFlingKick then pcall(VH.triggerFlingKick) end
+
+    -- Pase lo que pase (anti-cheat, caida, lo que sea), a los ~0.12s te devuelve a tu sitio
+    -- con la velocidad en cero. Esto es lo que evita que te quedes volando/cayendo.
+    task.delay(0.12, function()
+        if not myHRP or not myHRP.Parent then return end
+        pcall(function()
+            myHRP.CFrame = home
+            myHRP.AssemblyLinearVelocity = Vector3.zero
+            myHRP.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end)
 end
 
 -- Anti-muerte del golpe: el impacto sale de la velocidad que se ENVIA (como en Walk Fling), pero tu personaje
