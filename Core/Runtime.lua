@@ -1822,6 +1822,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 return -25
             end
             local function limitedHoriz(vy)
+                if S.Fly or S.FlyBypass then return end   -- volando: el fly maneja tu movimiento
                 local v = myHRP.AssemblyLinearVelocity
                 local h = Vector3.new(v.X, 0, v.Z)
                 local maxH = math.max((myHum and myHum.WalkSpeed or 16) * 1.5, 30)
@@ -1838,8 +1839,10 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 local power = math.clamp(tonumber(S.FlingKickPower) or 25000, 4000, 60000)
                 if kickMode then
                     -- Patada: empuje hacia el (sin subirte). RenderStepped anula tu velocidad antes de la fisica.
-                    myHRP.AssemblyLinearVelocity = flat * (power * 0.3) + Vector3.new(0, power * 0.1, 0)
-                    myHRP.AssemblyAngularVelocity = Vector3.zero
+                    -- Velocidad LINEAL baja (la alta es lo que mata); el impacto lo da la angular,
+                    -- que RenderStepped anula antes de la fisica: se ve la patada, no giras.
+                    myHRP.AssemblyLinearVelocity = flat * 150
+                    myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
                     State.flingKickPulse = os.clock()
                 else
                     -- Giro: pegado al piso, caminas normal y solo gira tu personaje.

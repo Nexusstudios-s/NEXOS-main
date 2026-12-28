@@ -313,7 +313,16 @@ registerModule("Combat", "Fling All", 20, 50, true, S.FlingAllActive, function(v
             local h = c and c:FindFirstChildOfClass("Humanoid")
             if h then applyShield(h); watchDeath(h) end
         end
+        if S.FlingAllFly == true and not S.Fly and not S.FlyBypass then
+            local fm = moduleButtons and moduleButtons["Fly Mode"]
+            if fm and fm.SetActive then fm.SetActive(true); State.flingAllStartedFly = true end
+        end
     else
+        if State.flingAllStartedFly then
+            State.flingAllStartedFly = nil
+            local fm = moduleButtons and moduleButtons["Fly Mode"]
+            if fm and fm.SetActive then pcall(fm.SetActive, false) end
+        end
         stopKick()
         releaseShield()
         flingAllTarget = nil
@@ -321,6 +330,10 @@ registerModule("Combat", "Fling All", 20, 50, true, S.FlingAllActive, function(v
     end
     saveConfig()
 end, function(drawer)
+    addToggleOption(drawer, "Activar Fly al usar Fling All (mejor para el giro)", S.FlingAllFly == true, function(v)
+        S.FlingAllFly = v
+        saveConfig()
+    end)
     addToggleOption(drawer, "Fling Noclip", S.FlingNoclip ~= false, function(v)
         S.FlingNoclip = v
         saveConfig()

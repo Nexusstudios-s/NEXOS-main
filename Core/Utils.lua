@@ -3139,10 +3139,32 @@ end
 -- Engancha el vehiculo libre (sin conductor) mas cercano con un WeldConstraint: desde ese
 -- momento el motor de fisica lo arrastra solo, siguiendo tu HRP exactamente igual que cuando
 -- cargas un objeto soldado. "G" (mientras vuelas, con la opcion activada) engancha o suelta.
-local flyCarry = nil -- { root, weld, wasAnchored }
+local flyCarry = nil -- { root, weld, wasAnchored, offset }
+local flyCarryUserReleased = false
+
+local function claimSimulation()
+    -- Pide la simulacion fisica de lo que esta cerca: asi el servidor te deja ser DUENO del
+    -- vehiculo y su posicion se replica a todos (lo ven volar contigo).
+    pcall(function() if sethiddenproperty then sethiddenproperty(Services.LP, "SimulationRadius", 1e9) end end)
+    pcall(function() Services.LP.MaximumSimulationRadius = 1e9 end)
+end
+
+local function vehicleRootOf(model, seat)
+    local part = (model:IsA("Model") and model.PrimaryPart) or seat
+    if not (part and part:IsA("BasePart")) then part = seat end
+    return part
+end
 
 local function flyCarryFindVehicle(hrp, reach)
     local myChar = Utils.getChar()
+    -- Si ya estas sentado en un vehiculo, ese es el que se lleva.
+    local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+    local mySeat = myHum and myHum.SeatPart
+    if mySeat and mySeat:IsA("BasePart") then
+        local model = mySeat
+        while model.Parent and model.Parent ~= Workspace do model = model.Parent end
+        if model ~= myChar then return model, vehicleRootOf(model, mySeat), true end
+    end
     local best, bestPart, bestDist
     local ok = pcall(function()
         for _, seat in ipairs(Workspace:GetDescendants()) do
@@ -3150,8 +3172,7 @@ local function flyCarryFindVehicle(hrp, reach)
                 local model = seat
                 while model.Parent and model.Parent ~= Workspace do model = model.Parent end
                 if model ~= myChar then
-                    local part = (model:IsA("Model") and model.PrimaryPart) or seat
-                    if not (part and part:IsA("BasePart")) then part = seat end
+                    local part = vehicleRootOf(model, seat)
                     local d = (part.Position - hrp.Position).Magnitude
                     if d <= reach and (not bestDist or d < bestDist) then
                         best, bestPart, bestDist = model, part, d
@@ -3161,7 +3182,7 @@ local function flyCarryFindVehicle(hrp, reach)
         end
     end)
     if not ok then return nil, nil end
-    return best, bestPart
+    return best, bestPart, false
 end
 
 local function flyCarryRelease(silent)
@@ -3177,39 +3198,64 @@ local function flyCarryRelease(silent)
     if not silent then pcall(Utils.notify, "Soltaste el vehiculo.", Color3.fromRGB(80, 200, 170)) end
 end
 
-local function flyCarryGrab()
+local function flyCarryGrab(auto)
     local hrp = Utils.getHRP()
     if not hrp then return end
     local reach = tonumber(State.S.FlyCarryReach) or 14
-    local model, part = flyCarryFindVehicle(hrp, reach)
+    local model, part, seated = flyCarryFindVehicle(hrp, reach)
     if not model or not part then
-        pcall(Utils.notify, "No hay ningun vehiculo libre cerca para enganchar.", Color3.fromRGB(235, 169, 75))
+        if not auto then pcall(Utils.notify, "No hay ningun vehiculo libre cerca para enganchar.", Color3.fromRGB(235, 169, 75)) end
         return
     end
+    claimSimulation()
     local wasAnchored = part.Anchored
     if wasAnchored then pcall(function() part.Anchored = false end) end
-    -- Lo coloca justo debajo/detras tuyo ANTES de fijar el enganche, para que el offset quede ahi.
-    pcall(function() part.CFrame = hrp.CFrame * CFrame.new(0, -5, -3) end)
+    -- Sentado: se conserva la posicion actual. Libre: lo coloca debajo/detras tuyo antes del enganche.
+    if not seated then pcall(function() part.CFrame = hrp.CFrame * CFrame.new(0, -5, -3) end) end
     local weld = Instance.new("WeldConstraint")
     weld.Name = "NexOsFlyCarry"
     weld.Part0 = hrp
     weld.Part1 = part
     weld.Parent = hrp
-    flyCarry = { root = part, weld = weld, wasAnchored = wasAnchored }
-    pcall(Utils.notify, "Vehiculo enganchado: vuela y te sigue. Pulsa G para soltarlo.", Color3.fromRGB(80, 200, 170))
+    flyCarry = { root = part, weld = weld, wasAnchored = wasAnchored, offset = hrp.CFrame:ToObjectSpace(part.CFrame) }
+    pcall(Utils.notify, seated and "Tu vehiculo vuela contigo (todos lo ven). G para soltarlo." or "Vehiculo enganchado: vuela y te sigue. Pulsa G para soltarlo.", Color3.fromRGB(80, 200, 170))
 end
 
 Utils.toggleFlyVehicleCarry = function()
-    if flyCarry then flyCarryRelease() else flyCarryGrab() end
+    if flyCarry then flyCarryUserReleased = true; flyCarryRelease() else flyCarryUserReleased = false; flyCarryGrab(false) end
 end
 
-Utils.releaseFlyVehicleCarry = function() flyCarryRelease(true) end
+Utils.releaseFlyVehicleCarry = function() flyCarryRelease(true); flyCarryUserReleased = false end
 
--- Se llama cada frame (desde Runtime): limpia el enganche solo si el vehiculo o el weld
--- desaparecieron (modelo destruido, etc). Barato: no hace nada si no hay carga activa.
+-- Cada frame (desde Runtime): mantiene el vehiculo pegado a ti con CFrame (asi se replica a
+-- todos si eres su dueno de fisica) y, si vuelas sentado en un vehiculo, lo engancha solo.
+local flyCarryAutoCheck = 0
 Utils.flyCarryHeartbeat = function()
-    if flyCarry and (not flyCarry.root or not flyCarry.root.Parent or not flyCarry.weld or not flyCarry.weld.Parent) then
-        flyCarry = nil
+    local S = State.S
+    if flyCarry then
+        if not flyCarry.root or not flyCarry.root.Parent or not flyCarry.weld or not flyCarry.weld.Parent then
+            flyCarry = nil
+        else
+            local hrp = Utils.getHRP()
+            if hrp then
+                pcall(function()
+                    flyCarry.root.CFrame = hrp.CFrame * flyCarry.offset
+                    flyCarry.root.AssemblyLinearVelocity = hrp.AssemblyLinearVelocity
+                    flyCarry.root.AssemblyAngularVelocity = Vector3.zero
+                end)
+            end
+        end
+        return
+    end
+    if not (S.FlyCarryVehicle and (S.Fly or S.FlyBypass)) then flyCarryUserReleased = false; return end
+    local now = os.clock()
+    if now - flyCarryAutoCheck < 0.5 then return end
+    flyCarryAutoCheck = now
+    local hum = Utils.getHum and Utils.getHum()
+    if hum and hum.SeatPart then
+        if not flyCarryUserReleased then flyCarryGrab(true) end
+    else
+        flyCarryUserReleased = false
     end
 end
 
