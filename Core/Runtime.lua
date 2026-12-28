@@ -1801,22 +1801,37 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c.PrimaryPart), c and c:FindFirstChildOfClass("Humanoid")
             end
             local function endHit(cooldown)
+                -- Ya NO te devuelve a ningun sitio: te quedas donde estas (tu te acercaste).
                 if flingKickTarget then flingKickCooldown[flingKickTarget] = now + cooldown end
-                if flingKickHome then myHRP.CFrame = flingKickHome end
                 flingKickHome, flingKickTarget = nil, nil
                 wasSelfFling = false
                 myHRP.AssemblyLinearVelocity = Vector3.zero
                 myHRP.AssemblyAngularVelocity = Vector3.zero
             end
+            -- Golpe sin teletransporte: si ya estas pegado no te mueve; si quedas a unos studs,
+            -- te acerca un paso corto hacia el hasta tocarlo y manda la velocidad hacia el.
             local function hit(tHRP)
+                local tp = tHRP.Position
+                local mp = myHRP.Position
+                local flat = Vector3.new(tp.X - mp.X, 0, tp.Z - mp.Z)
+                local dist = flat.Magnitude
+                if dist < 0.05 then flat = myHRP.CFrame.LookVector; flat = Vector3.new(flat.X, 0, flat.Z) end
+                if flat.Magnitude < 0.05 then flat = Vector3.new(0, 0, -1) end
+                flat = flat.Unit
+                if dist > 1.6 and flingPosIsSafe(tp) then
+                    local step = math.min(dist - 1.2, 8)
+                    local np = mp + flat * step
+                    myHRP.CFrame = CFrame.lookAt(np, np + flat)
+                end
+                State.flingKickTargetName = tHRP.Parent and tHRP.Parent.Name or "?"
+                local power = math.clamp(tonumber(S.FlingKickPower) or 25000, 4000, 60000)
                 if kickMode then
-                    flingKickAt(myHRP, tHRP, 0.5)
+                    -- Patada: velocidad moderada hacia el (la fuerte te mataba por velocidad).
+                    myHRP.AssemblyLinearVelocity = flat * (power * 0.3) + Vector3.new(0, power * 0.2, 0)
+                    myHRP.AssemblyAngularVelocity = Vector3.zero
+                    State.flingKickPulse = os.clock()   -- RenderStepped anula la velocidad antes de la fisica
                 else
-                    local pos = (tHRP.CFrame * CFrame.new(0, 0, 0.5)).Position
-                    if not flingPosIsSafe(pos) then return end
-                    State.flingKickTargetName = tHRP.Parent and tHRP.Parent.Name or "?"
-                    myHRP.CFrame = CFrame.new(pos)
-                    myHRP.AssemblyLinearVelocity = Vector3.new(0, 1500, 0)
+                    myHRP.AssemblyLinearVelocity = flat * (power * 0.1) + Vector3.new(0, 800, 0)
                     myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
                 end
             end
@@ -1846,7 +1861,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                     end
                 end
                 if bestPlayer then
-                    flingKickHome = myHRP.CFrame
+                    flingKickHome = nil
                     flingKickTarget, flingKickStart = bestPlayer, now
                     wasSelfFling = true
                     if kickMode and S.FlingAllAnim == true and VH.triggerFlingKick then pcall(VH.triggerFlingKick) end
