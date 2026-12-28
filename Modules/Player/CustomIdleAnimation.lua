@@ -35,7 +35,7 @@ registerModule("Player", "Custom Idle Animation", 160, 50, true, S.CustomIdleAni
     end, S.CustomIdleID or "")
     local options = {}
     for i, id in ipairs(animPresets) do options[i] = "Preset " .. i .. "  /  " .. id:match("%d+") end
-    UI.addDropdownOption(drawer, "Built-in animations", options, table.find(animPresets, S.CustomIdleID), function(i)
+    UI.addDropdownOption(drawer, "Built-in animations", options, table.find(animPresets, S.CustomIdleID) or 1, function(i)
         S.CustomIdleID = animPresets[i]
         idBox.Set(S.CustomIdleID)
         if S.CustomIdleAnim then applyCustomIdle(LP.Character) end

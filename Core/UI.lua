@@ -154,11 +154,6 @@ local moduleStatusInfo = {
         reason = "Defunct: legacy LoadCharacter/neck-reset bypass is blocked on modern servers.",
         color = Color3.fromRGB(235, 75, 75),
     },
-    ["custom idle animation"] = {
-        tag = "BROKEN",
-        reason = "Broken / Partial: Roblox default Animate script often overrides custom idle loops.",
-        color = Color3.fromRGB(235, 75, 75),
-    },
 }
 
 local activeTab = "Modules"

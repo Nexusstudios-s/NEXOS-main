@@ -612,38 +612,104 @@ do
     end
 end
 
+local customIdleGen = 0
 function Utils.stopCustomIdle()
-    local track = State.S.CustomIdleTrack
-    State.S.CustomIdleTrack = nil
+    customIdleGen = customIdleGen + 1
+    local S = State.S
+    local track, conn = S.CustomIdleTrack, S.CustomIdleConn
+    S.CustomIdleTrack, S.CustomIdleConn = nil, nil
+    if conn then pcall(function() conn:Disconnect() end) end
     if track then
         pcall(function() track:Stop(0.12); track:Destroy() end)
     end
 end
 Utils.registerCleanup("IdleAnimation", Utils.stopCustomIdle)
 
+-- Carga un track de verdad (espera a que tenga Length) y prueba el ID real si es un envoltorio.
+local function loadIdleTrack(animator, animId, gen)
+    local function try(id)
+        local anim = Instance.new("Animation"); anim.AnimationId = id
+        local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
+        if not ok or not track then anim:Destroy(); return nil end
+        pcall(function() game:GetService("ContentProvider"):PreloadAsync({anim}) end)
+        local t0 = os.clock()
+        while track.Length <= 0 and os.clock() - t0 < 3 do
+            if gen ~= customIdleGen then break end
+            task.wait(0.05)
+        end
+        anim:Destroy()
+        if track.Length <= 0 then pcall(function() track:Destroy() end); return nil end
+        return track
+    end
+    local track = try(animId)
+    if track or gen ~= customIdleGen then return track end
+    local real
+    pcall(function()
+        for _, obj in ipairs(game:GetObjects(animId)) do
+            if obj:IsA("Animation") and obj.AnimationId ~= "" then real = real or obj.AnimationId end
+            for _, d in ipairs(obj:GetDescendants()) do
+                if d:IsA("Animation") and d.AnimationId ~= "" then real = real or d.AnimationId end
+            end
+            pcall(function() obj:Destroy() end)
+        end
+    end)
+    if real and real ~= animId then return try(real) end
+    return nil
+end
+
+-- La animacion Idle personalizada se reproduce SOLO cuando estas quieto en el suelo (prioridad
+-- Action, por encima del Animate de Roblox) y se detiene al moverte, saltar, caer, nadar, trepar,
+-- sentarte o volar, para que el resto de animaciones normales sigan funcionando.
 Utils.applyCustomIdle = function(char)
     Utils.stopCustomIdle()
     local S = State.S
-    if not char then return end; local hum = char:FindFirstChildOfClass("Humanoid"); if not hum then return end
+    if not char or not S.CustomIdleAnim then return end
+    local hum = char:FindFirstChildOfClass("Humanoid"); if not hum then return end
 
-    if S.CustomIdleAnim then
-        local animId = tostring(S.CustomIdleID or "")
-        if animId:match("^%d+$") then animId = "rbxassetid://" .. animId end
-        if animId == "" then animId = State.animPresets[math.random(1, #State.animPresets)]; S.CustomIdleID = animId end
-        local anim = Instance.new("Animation"); anim.AnimationId = animId
-        local animator = hum:FindFirstChildOfClass("Animator") or hum
-        local success, track = pcall(function() return animator:LoadAnimation(anim) end)
-        if success and track then
-            S.CustomIdleTrack = track; S.CustomIdleTrack.Looped = true
-            S.CustomIdleTrack.Priority = Enum.AnimationPriority.Action; S.CustomIdleTrack:Play()
-        else
-            Utils.notify("Failed to load animation. Fallback applied.", Color3.fromRGB(218, 38, 38))
+    local animId = tostring(S.CustomIdleID or "")
+    if animId:match("^%d+$") then animId = "rbxassetid://" .. animId end
+    if animId == "" then animId = State.animPresets[math.random(1, #State.animPresets)]; S.CustomIdleID = animId end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then animator = Instance.new("Animator"); animator.Parent = hum end
+
+    local gen = customIdleGen
+    task.spawn(function()
+        local track = loadIdleTrack(animator, animId, gen)
+        if not track and gen == customIdleGen and animId ~= "rbxassetid://507766666" then
+            Utils.notify("Esa animacion no cargo en este juego. Usando una de respaldo.", Color3.fromRGB(235, 169, 75))
             S.CustomIdleID = "rbxassetid://507766666"
-            local fallbackAnim = Instance.new("Animation"); fallbackAnim.AnimationId = S.CustomIdleID
-            local fbSuccess, fbTrack = pcall(function() return animator:LoadAnimation(fallbackAnim) end)
-            if fbSuccess and fbTrack then S.CustomIdleTrack = fbTrack; S.CustomIdleTrack.Looped = true; S.CustomIdleTrack.Priority = Enum.AnimationPriority.Action; S.CustomIdleTrack:Play() end
+            track = loadIdleTrack(animator, S.CustomIdleID, gen)
         end
-    end
+        if gen ~= customIdleGen or not char.Parent then
+            if track then pcall(function() track:Destroy() end) end
+            return
+        end
+        if not track then
+            Utils.notify("No se pudo cargar la animacion idle.", Color3.fromRGB(218, 38, 38))
+            return
+        end
+        track.Looped = true
+        track.Priority = Enum.AnimationPriority.Action
+        S.CustomIdleTrack = track
+
+        local badStates = {
+            [Enum.HumanoidStateType.Jumping] = true, [Enum.HumanoidStateType.Freefall] = true,
+            [Enum.HumanoidStateType.Flying] = true, [Enum.HumanoidStateType.Swimming] = true,
+            [Enum.HumanoidStateType.Climbing] = true, [Enum.HumanoidStateType.Seated] = true,
+            [Enum.HumanoidStateType.Dead] = true, [Enum.HumanoidStateType.Ragdoll] = true,
+            [Enum.HumanoidStateType.FallingDown] = true, [Enum.HumanoidStateType.PlatformStanding] = true,
+        }
+        S.CustomIdleConn = Services.RunService.Heartbeat:Connect(function()
+            if gen ~= customIdleGen or not S.CustomIdleAnim or hum.Health <= 0 then return end
+            local idle = hum.MoveDirection.Magnitude < 0.1 and not hum.Sit and not badStates[hum:GetState()]
+                and not S.Fly and not S.FlyBypass and not S.TallAnim
+            if idle and not track.IsPlaying then
+                pcall(function() track:Play(0.2, 1, 1) end)
+            elseif not idle and track.IsPlaying then
+                pcall(function() track:Stop(0.2) end)
+            end
+        end)
+    end)
 end
 
 -- GOD MODE (lado cliente).
