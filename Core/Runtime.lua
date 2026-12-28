@@ -1120,6 +1120,17 @@ local flingAllTarget, flingAllTime = nil, 0
 local flingKickHome, flingKickTarget, flingKickStart = nil, nil, 0
 local flingKickCooldown = setmetatable({}, { __mode = "k" })   -- [Player] = os.clock() hasta el que se ignora
 
+-- Patada de Fling All: el empuje real lo da el giro fisico, pero se OCULTA: antes de dibujar cada
+-- frame se restaura tu orientacion (solo rotacion, misma posicion), asi en pantalla ves la
+-- animacion de patada y no el giro.
+table.insert(S.Connections, RunService.RenderStepped:Connect(function()
+    local face = State.flingKickFace
+    if not face then return end
+    if not S.FlingAllActive or not flingKickTarget then State.flingKickFace = nil; return end
+    local hrp = getHRP()
+    if hrp then hrp.CFrame = CFrame.new(hrp.Position) * face end
+end))
+
 -- Golpe "sin giro": te pega al objetivo SOLO en posición (no copia su rotación), mirando hacia él y
 -- siempre derecho. El impacto sale de la velocidad LINEAL (hacia el objetivo y hacia arriba); la
 -- velocidad angular queda en 0 para que tu personaje no gire y se vea la animación de patada.
@@ -1804,6 +1815,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 -- Ya NO te devuelve a ningun sitio: te quedas donde estas (tu te acercaste).
                 if flingKickTarget then flingKickCooldown[flingKickTarget] = now + cooldown end
                 flingKickHome, flingKickTarget = nil, nil
+                State.flingKickFace = nil
                 wasSelfFling = false
                 myHRP.AssemblyLinearVelocity = Vector3.zero
                 myHRP.AssemblyAngularVelocity = Vector3.zero
@@ -1842,6 +1854,11 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 -- (~0.5s) mientras suena la animacion; el giro, mientras alguien se acerca.
                 limitedHoriz(groundSpring())
                 myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
+                if kickMode then
+                    State.flingKickFace = CFrame.lookAt(Vector3.zero, flat)
+                    -- tambien aqui (despues de la fisica): lo que se replica sale mirando al objetivo
+                    myHRP.CFrame = CFrame.new(myHRP.Position) * State.flingKickFace
+                end
             end
 
             if flingKickTarget then
