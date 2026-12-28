@@ -1789,33 +1789,76 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 end
             end
         elseif S.FlingAllActive and myHRP then
-            -- Golpe por cercania: UNA sola vez por objetivo (con cooldown), nunca te mueve de
-            -- sitio y no se queda "siempre activa": si no hay nadie cerca, no hace nada.
+            -- Fling All por cercania. Al acercarte a alguien (dentro del alcance) te pegas a el unos
+            -- ~0.4s (solapando su HRP, que es lo que de verdad lo lanza), y luego VUELVES a tu sitio.
+            --  * Modo giro (por defecto): tu personaje gira a toda velocidad.
+            --  * Modo patada (Impacto sin giro / Animacion de patada): sin giro, con la animacion.
             local now = os.clock()
+            local kickMode = S.FlingAllSpinless == true or S.FlingAllAnim == true
+            local reach = tonumber(S.FlingReach) or 9
+            local function getHRPOf(plr)
+                local c = plr and plr.Character
+                return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c.PrimaryPart), c and c:FindFirstChildOfClass("Humanoid")
+            end
+            local function endHit(cooldown)
+                if flingKickTarget then flingKickCooldown[flingKickTarget] = now + cooldown end
+                if flingKickHome then myHRP.CFrame = flingKickHome end
+                flingKickHome, flingKickTarget = nil, nil
+                wasSelfFling = false
+                myHRP.AssemblyLinearVelocity = Vector3.zero
+                myHRP.AssemblyAngularVelocity = Vector3.zero
+            end
+            local function hit(tHRP)
+                if kickMode then
+                    flingKickAt(myHRP, tHRP, 0.5)
+                else
+                    local pos = (tHRP.CFrame * CFrame.new(0, 0, 0.5)).Position
+                    if not flingPosIsSafe(pos) then return end
+                    State.flingKickTargetName = tHRP.Parent and tHRP.Parent.Name or "?"
+                    myHRP.CFrame = CFrame.new(pos)
+                    myHRP.AssemblyLinearVelocity = Vector3.new(0, 1500, 0)
+                    myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
+                end
+            end
+
             if flingKickTarget then
-                local c = flingKickTarget.Character
-                local tHRP = c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c.PrimaryPart)
-                local tHum = c and c:FindFirstChildOfClass("Humanoid")
+                local tHRP, tHum = getHRPOf(flingKickTarget)
                 local alive = tHRP and tHum and tHum.Health > 0 and flingKickTarget.Parent
-                if not alive or (now - flingKickStart) > 0.3 then
-                    flingKickCooldown[flingKickTarget] = now + 1.5
-                    flingKickTarget = nil
+                if not alive or (now - flingKickStart) > (tonumber(S.FlingKickTime) or 0.4) or tHRP.AssemblyLinearVelocity.Magnitude > 140 then
+                    endHit(2)
+                else
+                    hit(tHRP)
                 end
             else
-                local reach = tonumber(S.FlingReach) or 9
                 local bestPlayer, bestHRP, bestDist
+                local anyNear = false
                 for _, p in ipairs(Players:GetPlayers()) do
-                    local c = (p ~= LP) and p.Character
-                    local hrp2 = c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("Torso") or c.PrimaryPart)
-                    local hum2 = c and c:FindFirstChildOfClass("Humanoid")
-                    if hrp2 and hum2 and hum2.Health > 0 and (flingKickCooldown[p] or 0) <= now then
-                        local d = (hrp2.Position - myHRP.Position).Magnitude
-                        if d <= reach and (not bestDist or d < bestDist) then bestPlayer, bestHRP, bestDist = p, hrp2, d end
+                    if p ~= LP then
+                        local hrp2, hum2 = getHRPOf(p)
+                        if hrp2 and hum2 and hum2.Health > 0 then
+                            local d = (hrp2.Position - myHRP.Position).Magnitude
+                            if d <= reach * 3 then anyNear = true end
+                            if d <= reach and (flingKickCooldown[p] or 0) <= now and flingPosIsSafe(hrp2.Position)
+                                and (not bestDist or d < bestDist) then
+                                bestPlayer, bestHRP, bestDist = p, hrp2, d
+                            end
+                        end
                     end
                 end
                 if bestPlayer then
+                    flingKickHome = myHRP.CFrame
                     flingKickTarget, flingKickStart = bestPlayer, now
-                    flingAllProximityKick(myHRP, bestHRP)
+                    wasSelfFling = true
+                    if kickMode and S.FlingAllAnim == true and VH.triggerFlingKick then pcall(VH.triggerFlingKick) end
+                    hit(bestHRP)
+                elseif not kickMode and anyNear then
+                    -- Alguien se acerca: gira a tope (sin ganar altura) para estar listo.
+                    wasSelfFling = true
+                    local v = myHRP.AssemblyLinearVelocity
+                    myHRP.AssemblyLinearVelocity = Vector3.new(v.X, 0, v.Z)
+                    myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
+                elseif wasSelfFling then
+                    releaseSelfFling()
                 end
             end
         elseif wasSelfFling then

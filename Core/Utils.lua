@@ -2775,8 +2775,8 @@ local FLIGHT_ANIM_SETS = {
     -- Primer paquete (inactiva, caminata y carrera).
     ["Flight Pack Classic"] = { Idle = "125352493738079", Move = "83549282405082", Fast = "100885450736160" },
     -- Nuevos paquetes del catalogo: inactiva, caminata y carrera.
-    ["Poder"] = { Idle = "14896536947600", Move = "13711476245728", Fast = "86646188646038" },
-    ["Super Heroes"] = { Idle = "76104734849360", Move = "120035967008813", Fast = "8319281391717" },
+    ["Poder"] = { Idle = "114896536947600", Move = "137711476245728", Fast = "86646168646038" },
+    ["Super Heroes"] = { Idle = "76104734849360", Move = "120035967009813", Fast = "83197813917117" },
     ["Super Heroes 2"] = { Idle = "115004218518067", Move = "122391329257828", Fast = "84161266646230" },
     ["Homelander"] = { Idle = "72710667397714", Move = "110127304611049", Fast = "92576529492298" },
     -- Original (Levitation de Roblox).

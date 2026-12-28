@@ -29,8 +29,8 @@ local KICK_FALLBACK_IDS = {
 }
 local kickResolvedId = nil -- ID que si funciono: la proxima vez se usa directo
 
-S.FlingAnim = S.FlingAnim ~= false
-if S.FlingSpinless == nil then S.FlingSpinless = true end
+if S.FlingAllAnim == nil then S.FlingAllAnim = false end
+if S.FlingAllSpinless == nil then S.FlingAllSpinless = false end
 if S.FlingReach == nil then S.FlingReach = 9 end
 if S.FlingKickPower == nil then S.FlingKickPower = 25000 end
 if S.FlingSafeKick == nil then S.FlingSafeKick = true end
@@ -118,7 +118,7 @@ end
 
 -- Ya no es un loop permanente: se activa (o reinicia) en cada golpe real por cercania.
 local function playKick()
-    if S.FlingAnim == false or not S.FlingAllActive then return end
+    if S.FlingAllAnim ~= true or not S.FlingAllActive then return end
     if kickTrack then
         -- Ya esta cargada: solo reinicia el golpe (una patada por activacion, no un
         -- giro infinito desde que prendes Fling All).
@@ -307,7 +307,7 @@ registerModule("Combat", "Fling All", 20, 50, true, S.FlingAllActive, function(v
         if modPlayer and modPlayer.SetActive then modPlayer.SetActive(false) end
         local modWalk = moduleButtons and moduleButtons["Walk Fling"]
         if modWalk and modWalk.SetActive then modWalk.SetActive(false) end
-        task.spawn(playKick)
+        if S.FlingAllAnim == true then task.spawn(playKick) end
         if S.FlingShield ~= false then
             local c = LP.Character
             local h = c and c:FindFirstChildOfClass("Humanoid")
@@ -325,8 +325,8 @@ end, function(drawer)
         S.FlingNoclip = v
         saveConfig()
     end)
-    addToggleOption(drawer, "Impacto sin giro", S.FlingSpinless ~= false, function(v)
-        S.FlingSpinless = v
+    addToggleOption(drawer, "Impacto sin giro (patada)", S.FlingAllSpinless == true, function(v)
+        S.FlingAllSpinless = v
         saveConfig()
     end)
     addToggleOption(drawer, "Anti-muerte (golpe seguro)", S.FlingSafeKick ~= false, function(v)
@@ -350,9 +350,9 @@ end, function(drawer)
         S.FlingKickPower = v * 1000
         saveConfig()
     end)
-    addToggleOption(drawer, "Animación de patada", S.FlingAnim ~= false, function(v)
-        S.FlingAnim = v
-        if not v then stopKick() elseif S.FlingAllActive then task.spawn(playKick) end
+    addToggleOption(drawer, "Animación de patada (usa modo patada)", S.FlingAllAnim == true, function(v)
+        S.FlingAllAnim = v
+        if not v then stopKick() end
         saveConfig()
     end)
 end, false)
@@ -369,17 +369,12 @@ task.spawn(function()
             if shieldHum then releaseShield() end
         else
             if h and S.FlingShield ~= false then applyShield(h) end
-            if S.FlingAnim ~= false and not kickTrack then playKick() end
         end
     end
 end)
 
 LP.CharacterAdded:Connect(function()
     stopKick()
-    if S.FlingAllActive and S.FlingAnim ~= false then
-        task.wait(0.5)
-        playKick()
-    end
 end)
 
 -- Runtime llama esto en cada golpe real (cerca de alguien), no solo al activar.

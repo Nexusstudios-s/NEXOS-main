@@ -409,6 +409,7 @@ local function startFlightV2()
 end
 
 local function cleanupAll()
+    if Utils.releaseFlyVehicleCarry then pcall(Utils.releaseFlyVehicleCarry) end
     stopFlightV2()
     if Utils.stopFlightAnimation then Utils.stopFlightAnimation() end
     local char, hum, hrp = getCharacterParts()
@@ -421,6 +422,15 @@ local function cleanupAll()
 end
 
 VH.FlyBypassCleanup = cleanupAll
+
+-- Fly Carry de vehiculos tambien en Fly Bypass: G engancha / suelta el vehiculo libre mas cercano.
+if VH.FlyBypassCarryConn then pcall(function() VH.FlyBypassCarryConn:Disconnect() end) end
+VH.FlyBypassCarryConn = Services.UserInputService.InputBegan:Connect(function(input, processed)
+    if processed or input.KeyCode ~= Enum.KeyCode.G then return end
+    if S.FlyBypass and S.FlyCarryVehicle and Utils.toggleFlyVehicleCarry then
+        pcall(Utils.toggleFlyVehicleCarry)
+    end
+end)
 VH.stopFlyBypass = cleanupAll
 VH.startFlyBypass = startFlightV2
 if getgenv then
@@ -490,6 +500,16 @@ end, function(drawer)
                 saveConfig()
             end
         end)
+    end
+    if addToggleOption then
+        addToggleOption(drawer, "Carry Vehicles (press G near a free car)", S.FlyCarryVehicle == true, function(v)
+            S.FlyCarryVehicle = v
+            if not v and Utils.releaseFlyVehicleCarry then pcall(Utils.releaseFlyVehicleCarry) end
+            saveConfig()
+        end)
+    end
+    if addSliderOption then
+        addSliderOption(drawer, "Carry Grab Range (studs)", 8, 25, S.FlyCarryReach or 14, function(v) S.FlyCarryReach = v; saveConfig() end)
     end
     addSliderOption(drawer, "Bypass Speed factor", 10, 300, S.FlySpeed or 60, function(v)
         S.FlySpeed = v
