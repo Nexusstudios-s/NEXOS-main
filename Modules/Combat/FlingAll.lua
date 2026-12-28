@@ -116,9 +116,16 @@ local function tryLoadKickTrack(animator, animId, generation, timeout)
     return track
 end
 
+-- Ya no es un loop permanente: se activa (o reinicia) en cada golpe real por cercania.
 local function playKick()
     if S.FlingAnim == false or not S.FlingAllActive then return end
-    if kickTrack or kickLoading or kickFailed then return end
+    if kickTrack then
+        -- Ya esta cargada: solo reinicia el golpe (una patada por activacion, no un
+        -- giro infinito desde que prendes Fling All).
+        pcall(function() kickTrack:Play(0.05, 1, 1) end)
+        return
+    end
+    if kickLoading or kickFailed then return end
 
     local hrp = getHRP()
     local char = hrp and hrp.Parent
@@ -183,7 +190,7 @@ local function playKick()
         kickResolvedId = usedId
         kickTrack = loadedTrack
         kickTrack.Priority = Enum.AnimationPriority.Action4
-        kickTrack.Looped = true
+        kickTrack.Looped = false
         local played, playError = pcall(function() kickTrack:Play(0.08, 1, 1) end)
         if not played then
             kickFailed = true
@@ -374,3 +381,6 @@ LP.CharacterAdded:Connect(function()
         playKick()
     end
 end)
+
+-- Runtime llama esto en cada golpe real (cerca de alguien), no solo al activar.
+VH.triggerFlingKick = playKick

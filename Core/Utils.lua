@@ -3135,12 +3135,92 @@ function Utils.stopFlightEffects()
     flightEffectRoot = nil
 end
 
+-- ===== Fly: llevar un vehiculo contigo =====
+-- Engancha el vehiculo libre (sin conductor) mas cercano con un WeldConstraint: desde ese
+-- momento el motor de fisica lo arrastra solo, siguiendo tu HRP exactamente igual que cuando
+-- cargas un objeto soldado. "G" (mientras vuelas, con la opcion activada) engancha o suelta.
+local flyCarry = nil -- { root, weld, wasAnchored }
+
+local function flyCarryFindVehicle(hrp, reach)
+    local myChar = Utils.getChar()
+    local best, bestPart, bestDist
+    local ok = pcall(function()
+        for _, seat in ipairs(Workspace:GetDescendants()) do
+            if (seat:IsA("VehicleSeat") or seat:IsA("Seat")) and seat.Occupant == nil then
+                local model = seat
+                while model.Parent and model.Parent ~= Workspace do model = model.Parent end
+                if model ~= myChar then
+                    local part = (model:IsA("Model") and model.PrimaryPart) or seat
+                    if not (part and part:IsA("BasePart")) then part = seat end
+                    local d = (part.Position - hrp.Position).Magnitude
+                    if d <= reach and (not bestDist or d < bestDist) then
+                        best, bestPart, bestDist = model, part, d
+                    end
+                end
+            end
+        end
+    end)
+    if not ok then return nil, nil end
+    return best, bestPart
+end
+
+local function flyCarryRelease(silent)
+    local carry = flyCarry
+    flyCarry = nil
+    if not carry then return end
+    pcall(function() if carry.weld then carry.weld:Destroy() end end)
+    pcall(function()
+        if carry.root and carry.root.Parent and carry.wasAnchored ~= nil then
+            carry.root.Anchored = carry.wasAnchored
+        end
+    end)
+    if not silent then pcall(Utils.notify, "Soltaste el vehiculo.", Color3.fromRGB(80, 200, 170)) end
+end
+
+local function flyCarryGrab()
+    local hrp = Utils.getHRP()
+    if not hrp then return end
+    local reach = tonumber(State.S.FlyCarryReach) or 14
+    local model, part = flyCarryFindVehicle(hrp, reach)
+    if not model or not part then
+        pcall(Utils.notify, "No hay ningun vehiculo libre cerca para enganchar.", Color3.fromRGB(235, 169, 75))
+        return
+    end
+    local wasAnchored = part.Anchored
+    if wasAnchored then pcall(function() part.Anchored = false end) end
+    -- Lo coloca justo debajo/detras tuyo ANTES de fijar el enganche, para que el offset quede ahi.
+    pcall(function() part.CFrame = hrp.CFrame * CFrame.new(0, -5, -3) end)
+    local weld = Instance.new("WeldConstraint")
+    weld.Name = "NexOsFlyCarry"
+    weld.Part0 = hrp
+    weld.Part1 = part
+    weld.Parent = hrp
+    flyCarry = { root = part, weld = weld, wasAnchored = wasAnchored }
+    pcall(Utils.notify, "Vehiculo enganchado: vuela y te sigue. Pulsa G para soltarlo.", Color3.fromRGB(80, 200, 170))
+end
+
+Utils.toggleFlyVehicleCarry = function()
+    if flyCarry then flyCarryRelease() else flyCarryGrab() end
+end
+
+Utils.releaseFlyVehicleCarry = function() flyCarryRelease(true) end
+
+-- Se llama cada frame (desde Runtime): limpia el enganche solo si el vehiculo o el weld
+-- desaparecieron (modelo destruido, etc). Barato: no hace nada si no hay carga activa.
+Utils.flyCarryHeartbeat = function()
+    if flyCarry and (not flyCarry.root or not flyCarry.root.Parent or not flyCarry.weld or not flyCarry.weld.Parent) then
+        flyCarry = nil
+    end
+end
+
 local flySession
 local function releaseFly()
     local session = flySession
     flySession = nil
     Utils.stopFlightAnimation()
     Utils.stopFlightEffects()
+    flyCarryRelease(true)
+    if session and session.carryKeyConn then pcall(function() session.carryKeyConn:Disconnect() end) end
     if not session then return end
     if session.velocity then session.velocity:Destroy() end
     if session.gyro then session.gyro:Destroy() end
@@ -3164,6 +3244,13 @@ Utils.flyOn = function()
     pcall(function() if hrp:FindFirstChild("VoidFlyBV") then hrp.VoidFlyBV:Destroy() end; if hrp:FindFirstChild("VoidFlyBG") then hrp.VoidFlyBG:Destroy() end end)
     local bv = Instance.new("BodyVelocity"); flySession.velocity = bv; bv.Name = "VoidFlyBV"; bv.MaxForce = Vector3.new(9e9, 9e9, 9e9); bv.Velocity = Vector3.zero; bv.Parent = hrp
     local bg = Instance.new("BodyGyro"); flySession.gyro = bg; bg.Name = "VoidFlyBG"; bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9); bg.D = 100; bg.Parent = hrp
+
+    flySession.carryKeyConn = Services.UserInputService.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if input.KeyCode == Enum.KeyCode.G and State.S.FlyCarryVehicle then
+            Utils.toggleFlyVehicleCarry()
+        end
+    end)
 end
 
 Utils.flyOff = releaseFly
