@@ -1837,18 +1837,11 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 flat = flat.Unit
                 State.flingKickTargetName = tHRP.Parent and tHRP.Parent.Name or "?"
                 local power = math.clamp(tonumber(S.FlingKickPower) or 25000, 4000, 60000)
-                if kickMode then
-                    -- Patada: empuje hacia el (sin subirte). RenderStepped anula tu velocidad antes de la fisica.
-                    -- Velocidad LINEAL baja (la alta es lo que mata); el impacto lo da la angular,
-                    -- que RenderStepped anula antes de la fisica: se ve la patada, no giras.
-                    myHRP.AssemblyLinearVelocity = flat * 150
-                    myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
-                    State.flingKickPulse = os.clock()
-                else
-                    -- Giro: pegado al piso, caminas normal y solo gira tu personaje.
-                    limitedHoriz(groundSpring())
-                    myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
-                end
+                -- Patada y giro usan la MISMA fisica (giro real pegado al piso, sin tocar tu velocidad
+                -- al caminar: lo de antes te mataba). La patada solo la aplica durante el golpe
+                -- (~0.5s) mientras suena la animacion; el giro, mientras alguien se acerca.
+                limitedHoriz(groundSpring())
+                myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
             end
 
             if flingKickTarget then

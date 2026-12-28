@@ -330,6 +330,18 @@ registerModule("Combat", "Fling All", 20, 50, true, S.FlingAllActive, function(v
     end
     saveConfig()
 end, function(drawer)
+    do
+        local note = UI.addCustomFrameOption and UI.addCustomFrameOption(drawer, 34)
+        if note then
+            local t = Instance.new("TextLabel")
+            t.Size = UDim2.new(1, -12, 1, 0); t.Position = UDim2.fromOffset(6, 0)
+            t.BackgroundTransparency = 1; t.Font = Enum.Font.GothamBold; t.TextSize = 11
+            t.TextColor3 = Color3.fromRGB(255, 208, 64); t.TextWrapped = true
+            t.TextXAlignment = Enum.TextXAlignment.Left
+            t.Text = "⚠ En Fly el Fling All funciona mejor (activa la opcion de abajo)"
+            t.Parent = note
+        end
+    end
     addToggleOption(drawer, "Activar Fly al usar Fling All (mejor para el giro)", S.FlingAllFly == true, function(v)
         S.FlingAllFly = v
         saveConfig()
