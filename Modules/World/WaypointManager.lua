@@ -7,6 +7,7 @@ S.NamedWaypoints = type(S.NamedWaypoints) == "table" and S.NamedWaypoints or {}
 local waypointName = "Waypoint"
 local renameName = ""
 local selectedName = nil
+local waypointDropdown = nil
 
 local function cleanName(value, fallback)
     local name = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -32,6 +33,20 @@ local function selectFirstIfNeeded()
     selectedName = names()[1]
 end
 
+local function refreshWaypointDropdown()
+    if not waypointDropdown then return end
+    local list = names()
+    if #list == 0 then
+        waypointDropdown:SetOptions({"(none)"})
+        waypointDropdown:Set("(none)")
+        selectedName = nil
+        return
+    end
+    waypointDropdown:SetOptions(list)
+    selectFirstIfNeeded()
+    waypointDropdown:Set(selectedName or list[1])
+end
+
 local function saveWaypoint()
     local root = getHRP()
     if not root then notify("Character unavailable", UI.PALETTE.TextMuted); return end
@@ -43,6 +58,7 @@ local function saveWaypoint()
     S.NamedWaypoints[name] = { CFrame = root.CFrame, PlaceId = game.PlaceId, UpdatedAt = os.time() }
     selectedName = name
     saveConfig()
+    refreshWaypointDropdown()
     notify("Saved: " .. name, Color3.fromRGB(50, 195, 75))
 end
 
@@ -63,8 +79,8 @@ end, function(drawer)
     end)
     UI.addButtonOption(drawer, "Save current position", saveWaypoint)
 
-    UI.addDropdownOption(drawer, "Select waypoint", names(), 1, function(_, value)
-        selectedName = value
+    waypointDropdown = UI.addDropdownOption(drawer, "Select waypoint", (#names() > 0 and names() or {"(none)"}), 1, function(_, value)
+        selectedName = value ~= "(none)" and value or nil
         local data = selectedName and S.NamedWaypoints[selectedName]
         local root = getHRP()
         if data and root and typeof(data.CFrame) == "CFrame" then
@@ -103,7 +119,8 @@ end, function(drawer)
         selectedName = newName
         waypointName = newName
         saveConfig()
-        notify("Renamed to " .. newName .. " (reopen the list to refresh)", Color3.fromRGB(50, 195, 75))
+        refreshWaypointDropdown()
+        notify("Renamed to " .. newName, Color3.fromRGB(50, 195, 75))
     end)
 
     UI.addButtonOption(drawer, "Delete selected waypoint", function()
@@ -116,6 +133,8 @@ end, function(drawer)
         selectedName = nil
         selectFirstIfNeeded()
         saveConfig()
+        refreshWaypointDropdown()
         notify("Deleted: " .. removed, Color3.fromRGB(220, 90, 90))
     end)
+    refreshWaypointDropdown()
 end)
