@@ -2431,6 +2431,15 @@ Utils.enableFreecam = function()
         end
     end)
 
+    State.freecamWheelConn = UIS.InputChanged:Connect(function(input, gpe)
+        if gpe or not State.isFreecam or input.UserInputType ~= Enum.UserInputType.MouseWheel then return end
+        local delta = input.Position.Z
+        if type(delta) == "number" and delta ~= 0 then
+            local look = CFrame.fromOrientation(pitch, yaw, 0).LookVector
+            camPos = camPos + look * delta * 4
+        end
+    end)
+
     State.freecamInputEndedConn = UIS.InputEnded:Connect(function(input)
         local key = input.KeyCode
         if key == Enum.KeyCode.W then moveInputs.W = 0
@@ -2521,6 +2530,7 @@ Utils.disableFreecam = function()
     if State.freecamConnection then State.freecamConnection:Disconnect(); State.freecamConnection = nil end
     if State.freecamInputBeganConn then State.freecamInputBeganConn:Disconnect(); State.freecamInputBeganConn = nil end
     if State.freecamInputEndedConn then State.freecamInputEndedConn:Disconnect(); State.freecamInputEndedConn = nil end
+    if State.freecamWheelConn then State.freecamWheelConn:Disconnect(); State.freecamWheelConn = nil end
     if State.freecamTouchConn then State.freecamTouchConn:Disconnect(); State.freecamTouchConn = nil end
 
     if State.freecamBlur then State.freecamBlur:Disconnect(); State.freecamBlur = nil end

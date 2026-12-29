@@ -5,55 +5,117 @@ local saveConfig = VH.Config.saveConfig
 
 S.NamedWaypoints = type(S.NamedWaypoints) == "table" and S.NamedWaypoints or {}
 local waypointName = "Waypoint"
+local renameName = ""
 local selectedName = nil
+
+local function cleanName(value, fallback)
+    local name = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    name = name:gsub("[%c]", "")
+    if #name > 32 then name = name:sub(1, 32) end
+    if name == "" then name = fallback or "Waypoint" end
+    return name
+end
 
 local function names()
     local out = {}
-    for name in pairs(S.NamedWaypoints) do table.insert(out, name) end
-    table.sort(out)
+    for name, data in pairs(S.NamedWaypoints) do
+        if type(name) == "string" and type(data) == "table" and typeof(data.CFrame) == "CFrame" then
+            table.insert(out, name)
+        end
+    end
+    table.sort(out, function(a, b) return a:lower() < b:lower() end)
     return out
 end
 
-UI.registerModule("World", "Waypoint Manager", 590, 50, false, false, function()
+local function selectFirstIfNeeded()
+    if selectedName and S.NamedWaypoints[selectedName] then return end
+    selectedName = names()[1]
+end
+
+local function saveWaypoint()
     local root = getHRP()
     if not root then notify("Character unavailable", UI.PALETTE.TextMuted); return end
-    local name = tostring(waypointName or ""):gsub("^%s+", ""):gsub("%s+$", "")
-    if name == "" then name = "Waypoint" end
-    S.NamedWaypoints[name] = { CFrame = root.CFrame, PlaceId = game.PlaceId }
+    local name = cleanName(waypointName, "Waypoint")
+    if S.NamedWaypoints[name] then
+        notify("That waypoint name already exists", UI.PALETTE.TextMuted)
+        return
+    end
+    S.NamedWaypoints[name] = { CFrame = root.CFrame, PlaceId = game.PlaceId, UpdatedAt = os.time() }
     selectedName = name
     saveConfig()
-    notify("Waypoint saved: " .. name, Color3.fromRGB(50, 195, 75))
+    notify("Saved: " .. name, Color3.fromRGB(50, 195, 75))
+end
+
+local function getSelected()
+    selectFirstIfNeeded()
+    local data = selectedName and S.NamedWaypoints[selectedName]
+    if not data then notify("Select a waypoint first", UI.PALETTE.TextMuted); return nil end
+    if data.PlaceId ~= game.PlaceId then notify("Waypoint belongs to another game", UI.PALETTE.TextMuted); return nil end
+    if typeof(data.CFrame) ~= "CFrame" then notify("Waypoint data is invalid", UI.PALETTE.TextMuted); return nil end
+    return data
+end
+
+UI.registerModule("World", "Waypoint Manager", 590, 50, false, false, function()
+    saveWaypoint()
 end, function(drawer)
-    UI.addTextboxOption(drawer, "Waypoint name", "Enter a name", function(v)
+    UI.addTextboxOption(drawer, "Waypoint name (max 32 chars)", "Enter a name", function(v)
         waypointName = tostring(v or "")
     end)
-    UI.addButtonOption(drawer, "Save current position", function()
-        local root = getHRP()
-        if not root then return notify("Character unavailable", UI.PALETTE.TextMuted) end
-        local name = tostring(waypointName or ""):gsub("^%s+", ""):gsub("%s+$", "")
-        if name == "" then name = "Waypoint" end
-        S.NamedWaypoints[name] = { CFrame = root.CFrame, PlaceId = game.PlaceId }
-        selectedName = name
-        saveConfig()
-        notify("Saved: " .. name, Color3.fromRGB(50, 195, 75))
-    end)
+    UI.addButtonOption(drawer, "Save current position", saveWaypoint)
+
     UI.addDropdownOption(drawer, "Select waypoint", names(), 1, function(_, value)
         selectedName = value
-    end)
-    UI.addButtonOption(drawer, "Return to selected waypoint", function()
         local data = selectedName and S.NamedWaypoints[selectedName]
         local root = getHRP()
-        if not data or typeof(data.CFrame) ~= "CFrame" then return notify("Select a valid waypoint", UI.PALETTE.TextMuted) end
-        if data.PlaceId ~= game.PlaceId then return notify("Waypoint belongs to another game", UI.PALETTE.TextMuted) end
-        if not root then return notify("Character unavailable", UI.PALETTE.TextMuted) end
+        if data and root and typeof(data.CFrame) == "CFrame" then
+            local distance = (root.Position - data.CFrame.Position).Magnitude
+            notify(string.format("%s · %.1f studs away", selectedName, distance), Color3.fromRGB(100, 160, 245))
+        end
+    end)
+
+    UI.addButtonOption(drawer, "Show selected waypoint distance", function()
+        local data = getSelected()
+        local root = getHRP()
+        if not data or not root then return end
+        notify(string.format("%s · %.1f studs", selectedName, (root.Position - data.CFrame.Position).Magnitude), Color3.fromRGB(100, 160, 245))
+    end)
+
+    UI.addButtonOption(drawer, "Return to selected waypoint", function()
+        local data = getSelected()
+        local root = getHRP()
+        if not data or not root then return end
         root.CFrame = data.CFrame
         notify("Returned to " .. selectedName, Color3.fromRGB(50, 195, 75))
     end)
-    UI.addButtonOption(drawer, "Delete selected waypoint", function()
-        if not selectedName or not S.NamedWaypoints[selectedName] then return notify("Select a waypoint first", UI.PALETTE.TextMuted) end
+
+    UI.addTextboxOption(drawer, "New waypoint name", "Enter new name", function(v)
+        renameName = tostring(v or "")
+    end)
+    UI.addButtonOption(drawer, "Rename selected waypoint", function()
+        local data = getSelected()
+        if not data then return end
+        local newName = cleanName(renameName, "")
+        if newName == "" then notify("Enter a new name", UI.PALETTE.TextMuted); return end
+        if newName == selectedName then notify("Name is unchanged", UI.PALETTE.TextMuted); return end
+        if S.NamedWaypoints[newName] then notify("That name is already in use", UI.PALETTE.TextMuted); return end
+        S.NamedWaypoints[newName] = data
         S.NamedWaypoints[selectedName] = nil
-        selectedName = nil
+        selectedName = newName
+        waypointName = newName
         saveConfig()
-        notify("Waypoint deleted", Color3.fromRGB(220, 90, 90))
+        notify("Renamed to " .. newName .. " (reopen the list to refresh)", Color3.fromRGB(50, 195, 75))
+    end)
+
+    UI.addButtonOption(drawer, "Delete selected waypoint", function()
+        if not selectedName or not S.NamedWaypoints[selectedName] then
+            notify("Select a waypoint first", UI.PALETTE.TextMuted)
+            return
+        end
+        local removed = selectedName
+        S.NamedWaypoints[removed] = nil
+        selectedName = nil
+        selectFirstIfNeeded()
+        saveConfig()
+        notify("Deleted: " .. removed, Color3.fromRGB(220, 90, 90))
     end)
 end)

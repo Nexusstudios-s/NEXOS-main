@@ -4,6 +4,7 @@ local UIS = Services.UserInputService
 local saveConfig = VH.Config.saveConfig
 local key = Enum.KeyCode.P
 local active = false
+local ownsFreecam = false
 local previousContainer
 local restoreGui
 
@@ -86,6 +87,14 @@ function setPhoto(value)
     local container = UI.GetMainContainer and UI.GetMainContainer()
 
     if active then
+        -- Reuse NexOs' existing Scriptable Freecam so the character stays in place
+        -- while the camera can move independently. Do not take ownership if the
+        -- user already had Freecam enabled before entering Photo Mode.
+        ownsFreecam = not State.isFreecam
+        if ownsFreecam and VH.Utils and VH.Utils.enableFreecam then
+            local ok = pcall(VH.Utils.enableFreecam)
+            if not ok then ownsFreecam = false end
+        end
         if container then
             previousContainer = container.Visible
             container.Visible = false
@@ -98,6 +107,10 @@ function setPhoto(value)
             VH.Utils.notify("Modo foto activado · toca «Mostrar NexOs» para volver", Color3.fromRGB(80, 190, 150))
         end
     else
+        if ownsFreecam and State.isFreecam and VH.Utils and VH.Utils.disableFreecam then
+            pcall(VH.Utils.disableFreecam)
+        end
+        ownsFreecam = false
         if container then
             container.Visible = previousContainer ~= false
         end
@@ -120,7 +133,8 @@ end, function(drawer)
         S.PhotoModeKey = key.Name
         saveConfig()
     end)
-    UI.addInfoRowOption(drawer, "Oculta la interfaz. Usa el botón flotante «Mostrar NexOs» para recuperarla sin configurar una tecla.")
+    UI.addInfoRowOption(drawer, "Activa la Freecam Scriptable: WASD para moverte, Space/Ctrl para altura, RMB para mirar y Shift para acelerar.")
+    UI.addInfoRowOption(drawer, "El personaje queda anclado mientras la Freecam está activa. Al salir se restaura la cámara y el estado anterior.")
 end)
 
 if type(S.PhotoModeKey) == "string" then
