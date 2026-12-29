@@ -3319,7 +3319,7 @@ Utils.flyCarryHeartbeat = function()
     flyCarryAutoCheck = now
     local hum = Utils.getHum and Utils.getHum()
     if hum and hum.SeatPart then
-        if not flyCarryUserReleased then flyCarryGrab(true) end
+        -- sentado: el vuelo del vehiculo lo maneja Utils.vehicleFlyStep (sin soldaduras)
     else
         flyCarryUserReleased = false
     end
@@ -3342,6 +3342,91 @@ local function releaseFly()
 end
 Utils.registerCleanup("FlyMode", releaseFly)
 
+-- ===== Vuelo con vehiculo: sientate en un carro y activa Fly: el CARRO vuela contigo =====
+-- Mueve el vehiculo con fuerzas propias (BodyVelocity/BodyGyro en su pieza raiz). Como eres el
+-- ocupante, tu cliente es el dueno de su fisica y la posicion se replica: TODOS lo ven volar.
+local vehFly = nil -- { root, bv, bg }
+
+local function vehicleFlyDestroy()
+    local v = vehFly
+    vehFly = nil
+    State.vehicleFlying = false
+    if not v then return end
+    pcall(function() v.bv:Destroy() end)
+    pcall(function() v.bg:Destroy() end)
+end
+
+function Utils.vehicleFlyWanted()
+    local S = State.S
+    if not (S.FlyCarryVehicle and not S.FlyBypass) then return false end
+    local hum = Utils.getHum()
+    local seat = hum and hum.SeatPart
+    return seat ~= nil and seat:IsA("BasePart") and hum.Health > 0
+end
+
+function Utils.vehicleFlyStep()
+    local S = State.S
+    local hum = Utils.getHum()
+    local seat = hum and hum.SeatPart
+    local want = S.Fly and Utils.vehicleFlyWanted()
+    if not want then
+        if vehFly then
+            vehicleFlyDestroy()
+            -- te bajaste del vehiculo con Fly aun activo: vuelve el vuelo normal
+            if S.Fly and not (hum and hum.SeatPart) then pcall(Utils.flyOn) end
+        end
+        return
+    end
+    local root = seat.AssemblyRootPart or seat
+    if not vehFly or vehFly.root ~= root or not vehFly.bv.Parent or not vehFly.bg.Parent then
+        vehicleFlyDestroy()
+        -- apaga el vuelo normal del personaje (ya no hace falta: vuela el carro)
+        local hrp = Utils.getHRP()
+        if hrp then
+            pcall(function()
+                local a = hrp:FindFirstChild("VoidFlyBV"); if a then a:Destroy() end
+                local b = hrp:FindFirstChild("VoidFlyBG"); if b then b:Destroy() end
+            end)
+        end
+        pcall(function() if hum.PlatformStand then hum.PlatformStand = false end end)
+        pcall(Utils.stopFlightAnimation)
+        pcall(Utils.stopFlightEffects)
+        claimSimulation()
+        local bv = Instance.new("BodyVelocity")
+        bv.Name = "NexOsVehFlyBV"; bv.MaxForce = Vector3.new(9e9, 9e9, 9e9); bv.P = 1e5; bv.Velocity = Vector3.zero
+        bv.Parent = root
+        local bg = Instance.new("BodyGyro")
+        bg.Name = "NexOsVehFlyBG"; bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9); bg.P = 4e4; bg.D = 1500
+        bg.CFrame = root.CFrame
+        bg.Parent = root
+        vehFly = { root = root, bv = bv, bg = bg }
+        State.vehicleFlying = true
+        pcall(Utils.notify, "Vuelas con tu vehiculo (todos lo ven). Baja del asiento para volar normal.", Color3.fromRGB(80, 200, 170))
+    end
+    local UIS = Services.UserInputService
+    local cf = Services.Camera.CFrame
+    local fwd, right = cf.LookVector, cf.RightVector
+    local dir = Vector3.zero
+    if UIS:IsKeyDown(Enum.KeyCode.W) then dir = dir + fwd end
+    if UIS:IsKeyDown(Enum.KeyCode.S) then dir = dir - fwd end
+    if UIS:IsKeyDown(Enum.KeyCode.A) then dir = dir - right end
+    if UIS:IsKeyDown(Enum.KeyCode.D) then dir = dir + right end
+    if UIS:IsKeyDown(Enum.KeyCode.Space) or State.mobileFlyUp then dir = dir + Vector3.new(0, 1, 0) end
+    if UIS:IsKeyDown(Enum.KeyCode.LeftControl) or State.mobileFlyDown then dir = dir - Vector3.new(0, 1, 0) end
+    if dir.Magnitude == 0 and hum.MoveDirection.Magnitude > 0.05 then
+        dir = hum.MoveDirection
+    end
+    local speed = (tonumber(S.FlySpeed) or 60) * (UIS:IsKeyDown(Enum.KeyCode.LeftShift) and 1.8 or 1)
+    vehFly.bv.Velocity = dir.Magnitude > 0 and dir.Unit * speed or Vector3.zero
+    local flat = Vector3.new(fwd.X, 0, fwd.Z)
+    if flat.Magnitude > 0.01 then
+        local pos = root.Position
+        vehFly.bg.CFrame = CFrame.lookAt(pos, pos + flat.Unit)
+    end
+    pcall(function() root.AssemblyAngularVelocity = Vector3.zero end)
+end
+Utils.registerCleanup("VehicleFly", vehicleFlyDestroy)
+
 Utils.flyOn = function()
     local wallHum, wallPrevious = State.wallHum, State.wallPrevious
     if State.releaseWallRun then State.releaseWallRun() end
@@ -3350,6 +3435,7 @@ Utils.flyOn = function()
     if not char or not hrp or not hum then return end
     flySession = {hum = hum, previous = hum.PlatformStand}
     if wallHum == hum then flySession.previous = wallPrevious end
+    if Utils.vehicleFlyWanted() then return end   -- sentado en un vehiculo: vuela el carro (vehicleFlyStep)
     Utils.playFlightAnimation(char, hum)
     Utils.startFlightEffects(hrp)
     hum.PlatformStand = true

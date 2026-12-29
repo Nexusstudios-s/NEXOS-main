@@ -1126,7 +1126,7 @@ local flingKickCooldown = setmetatable({}, { __mode = "k" })   -- [Player] = os.
 table.insert(S.Connections, RunService.RenderStepped:Connect(function()
     local face = State.flingKickFace
     if not face then return end
-    if not S.FlingAllActive or not flingKickTarget then State.flingKickFace = nil; return end
+    if not S.FlingAllActive or not flingKickTarget or State.flingHideOff or S.FlingAllHideSpin == false then State.flingKickFace = nil; return end
     local hrp = getHRP()
     if hrp then hrp.CFrame = CFrame.new(hrp.Position) * face end
 end))
@@ -1371,6 +1371,7 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
     if S.NoRecoil and myHum then pcall(function() myHum.CameraOffset = Vector3.zero end) end
     if S.Fly then pcall(updateFlyVelocity) end
     if Utils.flyCarryHeartbeat then pcall(Utils.flyCarryHeartbeat) end
+    if Utils.vehicleFlyStep then pcall(Utils.vehicleFlyStep) end
 
     if S.InstantRespawn and myHum and myHum.Health <= 0 and Utils.requestRespawnOnce then Utils.requestRespawnOnce(myHum) end
 
@@ -1854,13 +1855,22 @@ table.insert(S.Connections, RunService.Heartbeat:Connect(function(dt)
                 -- (~0.5s) mientras suena la animacion; el giro, mientras alguien se acerca.
                 limitedHoriz(groundSpring())
                 myHRP.AssemblyAngularVelocity = Vector3.new(0, S.FlingAllSpin or 60000, 0)
-                if kickMode then
+                if kickMode and not State.flingHideOff and S.FlingAllHideSpin ~= false then
                     State.flingKickFace = CFrame.lookAt(Vector3.zero, flat)
                     -- tambien aqui (despues de la fisica): lo que se replica sale mirando al objetivo
                     myHRP.CFrame = CFrame.new(myHRP.Position) * State.flingKickFace
                 end
+                State.flingLastPos = myHRP.Position
             end
 
+            -- Si el juego te teletransporta mientras ocultamos el giro (anti-tp, mapas de lobby...),
+            -- se desactiva solo el ocultar-giro y la patada sigue como giro normal con animacion.
+            if flingKickTarget and State.flingLastPos and (myHRP.Position - State.flingLastPos).Magnitude > 25 then
+                State.flingHideOff = true
+                State.flingKickFace = nil
+                endHit(3)
+                State.flingLastPos = nil
+            end
             if flingKickTarget then
                 local tHRP, tHum = getHRPOf(flingKickTarget)
                 local alive = tHRP and tHum and tHum.Health > 0 and flingKickTarget.Parent

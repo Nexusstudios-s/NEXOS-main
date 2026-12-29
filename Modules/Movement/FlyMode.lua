@@ -53,7 +53,7 @@ end, function(drawer)
         end)
     end
     addSliderOption(drawer, "Speed multiplier", 10, 300, S.FlySpeed, function(v) S.FlySpeed = v; saveConfig() end)
-    UI.addToggleOption(drawer, "Carry Vehicles (press G near a free car)", S.FlyCarryVehicle == true, function(v)
+    UI.addToggleOption(drawer, "Carry Vehicles (sit in a car + Fly = it flies; G grabs free cars)", S.FlyCarryVehicle == true, function(v)
         S.FlyCarryVehicle = v
         if not v and Utils.releaseFlyVehicleCarry then pcall(Utils.releaseFlyVehicleCarry) end
         saveConfig()

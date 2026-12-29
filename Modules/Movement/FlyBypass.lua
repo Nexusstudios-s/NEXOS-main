@@ -502,7 +502,7 @@ end, function(drawer)
         end)
     end
     if addToggleOption then
-        addToggleOption(drawer, "Carry Vehicles (press G near a free car)", S.FlyCarryVehicle == true, function(v)
+        addToggleOption(drawer, "Carry Vehicles (sit in a car + Fly = it flies; G grabs free cars)", S.FlyCarryVehicle == true, function(v)
             S.FlyCarryVehicle = v
             if not v and Utils.releaseFlyVehicleCarry then pcall(Utils.releaseFlyVehicleCarry) end
             saveConfig()
