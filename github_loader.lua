@@ -824,6 +824,7 @@ local Modules = {
     "Modules/Render/HeadsUpOverheads",
     "Modules/Render/UltraShaders",
     "Modules/Render/NPCESP",
+    "Modules/Render/ItemESP",
 
     "Modules/World/InstantPrompts",
     "Modules/World/FireAllPrompts",
@@ -841,6 +842,7 @@ local Modules = {
     "Modules/World/AntiVoidNet",
     "Modules/World/FireTouchinterests",
     "Modules/World/Blackhole",
+    "Modules/World/WaypointManager",
 
     "Modules/Misc/ServerControls",
     "Modules/Misc/FavoritesManager",
@@ -852,6 +854,7 @@ local Modules = {
     "Modules/Misc/ConsoleLogViewer",
     "Modules/Misc/SettingsKeybinds",
     "Modules/Misc/HideLoadingScreen",
+    "Modules/Misc/PhotoMode",
     "Modules/Misc/NetworkChatHub",
     "Modules/Misc/SaveGame",
     "Modules/Misc/MusicPlayer",

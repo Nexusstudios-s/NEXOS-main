@@ -306,6 +306,8 @@ local Modules = {
     "Modules/Render/HeadsUpOverheads",
     "Modules/Render/UltraShaders",
     "Modules/Render/NPCESP",
+    "Modules/Render/ItemESP",
+    "Modules/Misc/PhotoMode",
 
     "Modules/World/InstantPrompts",
     "Modules/World/FireAllPrompts",
@@ -315,6 +317,7 @@ local Modules = {
     "Modules/World/AutoJumpEdges",
     "Modules/World/AntiFlingSystem",
     "Modules/World/SaveCurrentLocation",
+    "Modules/World/WaypointManager",
     "Modules/World/WarptoSavedLocation",
     "Modules/World/PlaceCheckpoints",
     "Modules/World/DestroyKillbricks",
