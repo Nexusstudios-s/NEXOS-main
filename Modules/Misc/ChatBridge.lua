@@ -153,6 +153,20 @@ local function clip300(s)
     return s
 end
 
+-- Nombre con el que apareces en la red: tu usuario, o el alias "Anon-xxxxx" si activaste Hide my username.
+local function netName()
+    if S.NetworkHideUsername ~= true then return LP.Name end
+    if type(S.NetworkAnonId) ~= "string" or #S.NetworkAnonId < 4 then
+        local chars, t = "abcdefghjkmnpqrstuvwxyz23456789", {}
+        for i = 1, 5 do
+            local r = math.random(1, #chars)
+            t[i] = chars:sub(r, r)
+        end
+        S.NetworkAnonId = table.concat(t)
+    end
+    return "Anon-" .. S.NetworkAnonId
+end
+
 local lastDirectSend = -math.huge
 function bridge.directSend(message)
     message = clip300(trim(message))
@@ -168,7 +182,7 @@ function bridge.directSend(message)
         Url = SUPABASE_URL .. "/rest/v1/executor_chat",
         Method = "POST",
         Headers = { apikey = SUPABASE_KEY, ["Content-Type"] = "application/json", Prefer = "return=minimal" },
-        Body = HttpService:JSONEncode({ username = LP.Name, message = message }),
+        Body = HttpService:JSONEncode({ username = netName(), message = message }),
         Timeout = 12,
     })
     if code and code >= 200 and code < 300 then return true end
@@ -200,7 +214,7 @@ local function startDirectMirror()
                             local id = tonumber(m.id)
                             if id and id > lastId then
                                 lastId = id
-                                if m.username ~= LP.Name and type(m.message) == "string" then
+                                if m.username ~= LP.Name and m.username ~= netName() and type(m.message) == "string" then
                                     bridge.display(tostring(m.username or "?"), m.message, "Global")
                                 end
                             end

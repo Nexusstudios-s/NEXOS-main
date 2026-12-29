@@ -91,8 +91,41 @@ local ADMIN_KEY = loadLocalAdminKey()
 
 local JobId = game.JobId
 local PlaceId = game.PlaceId
-local Username = LocalPlayer.Name
+local RealUsername = LocalPlayer.Name
 local UserId = LocalPlayer.UserId
+
+-- ===== Privacidad de red (boton ⚙ de la barra del chat y opciones del menu) =====
+-- Hide my username  -> los demas ven "Anon-xxxxx" (nombre, avatar e ID reales no se envian)
+-- Hide my executor  -> los demas ven "Hidden"
+-- Hide game         -> los demas ven "Hidden" en vez del juego (el ID de servidor se mantiene para el chat del servidor)
+-- Shared activity   -> si tu actividad se guarda en el historial remoto
+local PrivS = (_G.VoidHub and _G.VoidHub.State and _G.VoidHub.State.S) or {}
+if PrivS.NetworkKeepHistory == nil then PrivS.NetworkKeepHistory = true end
+local function privSave()
+    local cfg = _G.VoidHub and _G.VoidHub.Config
+    if cfg and cfg.saveConfig then pcall(cfg.saveConfig) end
+end
+local function privAlias()
+    if type(PrivS.NetworkAnonId) ~= "string" or #PrivS.NetworkAnonId < 4 then
+        local chars, t = "abcdefghjkmnpqrstuvwxyz23456789", {}
+        for i = 1, 5 do
+            local r = math.random(1, #chars)
+            t[i] = chars:sub(r, r)
+        end
+        PrivS.NetworkAnonId = table.concat(t)
+    end
+    return "Anon-" .. PrivS.NetworkAnonId
+end
+local function computeNetUsername()
+    return PrivS.NetworkHideUsername == true and privAlias() or RealUsername
+end
+local function netUserId()
+    if PrivS.NetworkHideUsername ~= true then return UserId end
+    local alias, h = privAlias(), 7
+    for i = 1, #alias do h = (h * 31 + alias:byte(i)) % 2147483647 end
+    return -(h + 1) -- id falso y negativo: no revela tu cuenta ni choca con otros anonimos
+end
+local Username = computeNetUsername()
 local IsAdmin = false
 local IsSubAdmin = false
 local SelectedTarget = "none"
@@ -1190,16 +1223,35 @@ end
 local SoundBtn = Instance.new("TextButton")
 local MinBtn = Instance.new("TextButton")
 local CloseBtn = Instance.new("TextButton")
+local GearBtn = Instance.new("TextButton")
 do
     local c = Instance.new("Frame")
-    c.Size = UDim2.new(0, 85, 1, 0)
-    c.Position = UDim2.new(1, -90, 0, 0)
+    c.Size = UDim2.new(0, 113, 1, 0)
+    c.Position = UDim2.new(1, -118, 0, 0)
     c.BackgroundTransparency = 1
     c.ZIndex = 3
     c.Parent = TitleBar
 
+    GearBtn.Size = UDim2.new(0, 22, 0, 22)
+    GearBtn.Position = UDim2.new(0, 0, 0.5, -11)
+    GearBtn.BackgroundTransparency = 1
+    GearBtn.Text = "⚙"
+    GearBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    GearBtn.Font = HubTheme.fontBold
+    GearBtn.TextSize = 14
+    GearBtn.ZIndex = 4
+    GearBtn.Parent = c
+    Instance.new("UICorner", GearBtn).CornerRadius = UDim.new(0, 4)
+    GearBtn.MouseEnter:Connect(function()
+        GearBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+        GearBtn.BackgroundTransparency = 0.6
+    end)
+    GearBtn.MouseLeave:Connect(function()
+        GearBtn.BackgroundTransparency = 1
+    end)
+
     SoundBtn.Size = UDim2.new(0, 22, 0, 22)
-    SoundBtn.Position = UDim2.new(0, 0, 0.5, -11)
+    SoundBtn.Position = UDim2.new(0, 28, 0.5, -11)
     SoundBtn.BackgroundTransparency = 1
     SoundBtn.Text = "🔊"
     SoundBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -1209,7 +1261,7 @@ do
     SoundBtn.Parent = c
 
     MinBtn.Size = UDim2.new(0, 22, 0, 22)
-    MinBtn.Position = UDim2.new(0, 28, 0.5, -11)
+    MinBtn.Position = UDim2.new(0, 56, 0.5, -11)
     MinBtn.BackgroundTransparency = 1
     MinBtn.Text = "-"
     MinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -1228,7 +1280,7 @@ do
     end)
 
     CloseBtn.Size = UDim2.new(0, 22, 0, 22)
-    CloseBtn.Position = UDim2.new(0, 56, 0.5, -11)
+    CloseBtn.Position = UDim2.new(0, 84, 0.5, -11)
     CloseBtn.BackgroundTransparency = 1
     CloseBtn.Text = "X"
     CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -3974,9 +4026,167 @@ refreshChatUI = function(messages, adminPool)
 end
 
 local function updatePresence()
-    local data = {user_id=UserId, username=Username, job_id=JobId, place_id=PlaceId, current_game=gameName, executor=myExecutor}
+    local hideGame = PrivS.NetworkHideGame == true
+    local data = {
+        user_id = netUserId(), username = Username, job_id = JobId,
+        place_id = hideGame and 0 or PlaceId,
+        current_game = hideGame and "Hidden" or gameName,
+        executor = PrivS.NetworkHideExecutor == true and "Hidden" or myExecutor,
+    }
     if CLIENT_SENDS_UPDATED_AT then data.updated_at=os.date("!%Y-%m-%dT%H:%M:%SZ") end
     Net.call("POST","executor_sync?on_conflict=username",data,"resolution=merge-duplicates,return=minimal")
+end
+
+-- ===== Panel de privacidad (boton ⚙) =====
+local function applyPrivacy()
+    Username = computeNetUsername()
+    privSave()
+    if running then task.spawn(updatePresence) end
+end
+_G.ChatHub_ApplyPrivacy = applyPrivacy
+
+do
+    local PrivacyPanel = Instance.new("Frame")
+    PrivacyPanel.Name = "PrivacyPanel"
+    PrivacyPanel.Size = UDim2.new(0, 270, 0, 0)
+    PrivacyPanel.AutomaticSize = Enum.AutomaticSize.Y
+    PrivacyPanel.Position = UDim2.new(1, -278, 0, 34)
+    PrivacyPanel.BackgroundColor3 = HubTheme.panelBg
+    PrivacyPanel.BorderSizePixel = 0
+    PrivacyPanel.Visible = false
+    PrivacyPanel.ZIndex = 80
+    PrivacyPanel.Parent = WindowFrame
+    Instance.new("UICorner", PrivacyPanel).CornerRadius = UDim.new(0, 8)
+    local panelStroke = Instance.new("UIStroke", PrivacyPanel)
+    panelStroke.Color = Color3.fromRGB(78, 80, 96)
+    panelStroke.Transparency = 0.25
+    local pad = Instance.new("UIPadding", PrivacyPanel)
+    pad.PaddingTop, pad.PaddingBottom = UDim.new(0, 10), UDim.new(0, 10)
+    pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
+    local list = Instance.new("UIListLayout", PrivacyPanel)
+    list.Padding = UDim.new(0, 8)
+    list.SortOrder = Enum.SortOrder.LayoutOrder
+
+    local function newLabel(parent, text, size, color, font)
+        local l = Instance.new("TextLabel")
+        l.BackgroundTransparency = 1
+        l.Text = text
+        l.TextSize = size
+        l.TextColor3 = color
+        l.Font = font
+        l.TextXAlignment = Enum.TextXAlignment.Left
+        l.ZIndex = 82
+        l.Parent = parent
+        return l
+    end
+
+    local heading = newLabel(PrivacyPanel, "Privacy", 14, HubTheme.text, HubTheme.fontBold)
+    heading.Size = UDim2.new(1, 0, 0, 18)
+    heading.LayoutOrder = 0
+
+    local OFF_COLOR = Color3.fromRGB(58, 60, 72)
+    local function makeRow(order, labelText)
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 28)
+        row.BackgroundTransparency = 1
+        row.LayoutOrder = order
+        row.ZIndex = 81
+        row.Parent = PrivacyPanel
+        local label = newLabel(row, labelText, 13, HubTheme.text, HubTheme.font)
+        label.Size = UDim2.new(1, -110, 1, 0)
+        return row
+    end
+
+    local function makeToggle(order, labelText, key, onMessage, offMessage)
+        local row = makeRow(order, labelText)
+        local switch = Instance.new("TextButton")
+        switch.Size = UDim2.new(0, 40, 0, 20)
+        switch.Position = UDim2.new(1, -40, 0.5, -10)
+        switch.Text = ""
+        switch.AutoButtonColor = false
+        switch.BorderSizePixel = 0
+        switch.ZIndex = 82
+        switch.Parent = row
+        Instance.new("UICorner", switch).CornerRadius = UDim.new(1, 0)
+        local knob = Instance.new("Frame")
+        knob.Size = UDim2.new(0, 16, 0, 16)
+        knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        knob.BorderSizePixel = 0
+        knob.ZIndex = 83
+        knob.Parent = switch
+        Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+        local function paint(animate)
+            local on = PrivS[key] == true
+            local goal = {BackgroundColor3 = on and HubTheme.accent or OFF_COLOR}
+            local knobGoal = {Position = on and UDim2.new(1, -18, 0.5, -8) or UDim2.new(0, 2, 0.5, -8)}
+            if animate then
+                TweenService:Create(switch, TweenInfo.new(0.15), goal):Play()
+                TweenService:Create(knob, TweenInfo.new(0.15), knobGoal):Play()
+            else
+                switch.BackgroundColor3 = goal.BackgroundColor3
+                knob.Position = knobGoal.Position
+            end
+        end
+        paint(false)
+        switch.MouseButton1Click:Connect(function()
+            PrivS[key] = not (PrivS[key] == true)
+            paint(true)
+            applyPrivacy()
+            if PrivS[key] then
+                showToast(type(onMessage) == "function" and onMessage() or onMessage, HubTheme.accent)
+            else
+                showToast(offMessage, HubTheme.accent)
+            end
+        end)
+    end
+
+    makeToggle(1, "Hide my username", "NetworkHideUsername",
+        function() return "Ahora apareces como " .. privAlias() end, "Vuelves a aparecer con tu nombre")
+    makeToggle(2, "Hide my executor", "NetworkHideExecutor",
+        "Tu executor ahora aparece como Hidden", "Tu executor vuelve a ser visible")
+
+    -- Shared activity: Kept in history / Not saved
+    do
+        local row = makeRow(3, "Shared activity")
+        local valueBtn = Instance.new("TextButton")
+        valueBtn.Size = UDim2.new(0, 104, 0, 22)
+        valueBtn.Position = UDim2.new(1, -104, 0.5, -11)
+        valueBtn.BackgroundColor3 = OFF_COLOR
+        valueBtn.BorderSizePixel = 0
+        valueBtn.AutoButtonColor = false
+        valueBtn.Font = HubTheme.fontBold
+        valueBtn.TextSize = 12
+        valueBtn.ZIndex = 82
+        valueBtn.Parent = row
+        Instance.new("UICorner", valueBtn).CornerRadius = UDim.new(0, 6)
+        local function paintValue()
+            local kept = PrivS.NetworkKeepHistory ~= false
+            valueBtn.Text = kept and "Kept in history" or "Not saved"
+            valueBtn.TextColor3 = kept and HubTheme.text or HubTheme.textMuted
+        end
+        paintValue()
+        valueBtn.MouseButton1Click:Connect(function()
+            PrivS.NetworkKeepHistory = not (PrivS.NetworkKeepHistory ~= false)
+            paintValue()
+            applyPrivacy()
+            showToast(PrivS.NetworkKeepHistory and "Tu actividad se guarda en el historial"
+                or "Tu actividad ya no se guarda en el historial (lo anterior no se borra)", HubTheme.accent)
+        end)
+    end
+
+    makeToggle(4, "Hide game", "NetworkHideGame",
+        "El juego y el lugar ahora aparecen como Hidden", "El juego vuelve a ser visible")
+
+    local note = newLabel(PrivacyPanel, "Se aplica al instante. Tu entrada anterior en la lista desaparece sola en cuanto caduca.",
+        11, HubTheme.textDim, HubTheme.font)
+    note.Size = UDim2.new(1, 0, 0, 0)
+    note.AutomaticSize = Enum.AutomaticSize.Y
+    note.TextWrapped = true
+    note.LayoutOrder = 5
+
+    GearBtn.MouseButton1Click:Connect(function()
+        PrivacyPanel.Visible = not PrivacyPanel.Visible
+    end)
 end
 
 function Net.history()
@@ -4554,6 +4764,7 @@ local function cleanupSelf(skipGui)
     end
     _G.ChatHub_Send = nil
     _G.ChatHub_SetMirror = nil
+    _G.ChatHub_ApplyPrivacy = nil
     Net.mirrorCb = nil
     _G.ChatHub_Cleanup=nil
     _G.ChatHub_Running = false
@@ -4700,9 +4911,11 @@ Net.spawn(function()
     local deadline=os.clock()+3
     while running and not Net.gameResolved and os.clock()<deadline do task.wait(0.1) end
     if not running then return end
-    if ENABLE_REMOTE_HISTORY then
-        Net.call("POST","executor_history",{user_id=UserId,username=Username,executor=myExecutor,
-            current_game=gameName,place_id=PlaceId,job_id=JobId},"return=minimal")
+    if ENABLE_REMOTE_HISTORY and PrivS.NetworkKeepHistory ~= false then
+        local hideGame = PrivS.NetworkHideGame == true
+        Net.call("POST","executor_history",{user_id=netUserId(),username=Username,
+            executor=PrivS.NetworkHideExecutor == true and "Hidden" or myExecutor,
+            current_game=hideGame and "Hidden" or gameName,place_id=hideGame and 0 or PlaceId,job_id=JobId},"return=minimal")
     end
     while running do
         if _G.NexOsChatHubGen ~= myChatHubGen then cleanupSelf(false); return end
