@@ -515,11 +515,11 @@ end
 local SOUND_IDS = {
     click = "rbxassetid://124993589864467",
     toggle_on = "rbxassetid://6895079853",
-    toggle_off = "rbxassetid://6895079853",
-    tab = "rbxassetid://1180994874",
+    toggle_off = "rbxassetid://116986988792534",
+    tab = "rbxassetid://119766976410441",
     open = "rbxassetid://115593451988265",
     close = "rbxassetid://421058925",
-    hover = "rbxassetid://6895079853"
+    hover = "rbxassetid://136108770017536"
 }
 
 local soundPool = {}
