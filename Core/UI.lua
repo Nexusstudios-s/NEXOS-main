@@ -513,7 +513,7 @@ end
 -- UI CLICK & INTERACTION SOUNDS
 -- ============================================================================
 local SOUND_IDS = {
-    click = "rbxassetid://6895079853",
+    click = "rbxassetid://124993589864467",
     toggle_on = "rbxassetid://6895079853",
     toggle_off = "rbxassetid://6895079853",
     tab = "rbxassetid://1180994874",
