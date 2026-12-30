@@ -52,6 +52,7 @@ end, function(drawer)
             end
         end)
     end
+    UI.addToggleOption(drawer, "Mortal atras al despegar", S.FlyBackflip ~= false, function(v) S.FlyBackflip = v; saveConfig() end)
     addSliderOption(drawer, "Speed multiplier", 10, 300, S.FlySpeed, function(v) S.FlySpeed = v; saveConfig() end)
     UI.addToggleOption(drawer, "Carry Vehicles (sit in a car + Fly = it flies; G grabs free cars)", S.FlyCarryVehicle == true, function(v)
         S.FlyCarryVehicle = v

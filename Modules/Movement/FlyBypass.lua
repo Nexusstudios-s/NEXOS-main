@@ -302,6 +302,7 @@ local function startFlightV2()
     if char and hum then
         setHumanoidFlightStates(hum, true)
         bindAntiFallAnimation(char, hum)
+        if Utils.playFlightIntro then Utils.playFlightIntro(char, hum) end
         if Utils.playFlightAnimation then Utils.playFlightAnimation(char, hum) end
         if Utils.startFlightEffects then Utils.startFlightEffects(hrp) end
     end
@@ -364,6 +365,9 @@ local function startFlightV2()
 
         if moveDir.Magnitude > 0 then
             virtualPos = virtualPos + (moveDir * (activeSpeed * frameDelta))
+        end
+        if Utils.flightIntroLift then
+            virtualPos = virtualPos + Vector3.new(0, Utils.flightIntroLift() * frameDelta, 0)
         end
 
         r.CFrame = CFrame.new(virtualPos, virtualPos + lookVec) * CFrame.Angles(math.rad(getFlightLean(h)), 0, 0)
@@ -502,6 +506,7 @@ end, function(drawer)
         end)
     end
     if addToggleOption then
+        addToggleOption(drawer, "Mortal atras al despegar", S.FlyBackflip ~= false, function(v) S.FlyBackflip = v; saveConfig() end)
         addToggleOption(drawer, "Carry Vehicles (sit in a car + Fly = it flies; G grabs free cars)", S.FlyCarryVehicle == true, function(v)
             S.FlyCarryVehicle = v
             if not v and Utils.releaseFlyVehicleCarry then pcall(Utils.releaseFlyVehicleCarry) end

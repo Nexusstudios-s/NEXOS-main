@@ -2833,7 +2833,8 @@ Utils.updateFlyVelocity = function()
         Utils.setFlightAnimationState(Utils.getChar(), hum, dir.Magnitude > 0.05, fast)
     end
     local lean = (dir.Magnitude > 0.05) and (fast and -14 or -8) or 0
-    bv.Velocity = (dir.Magnitude > 0) and (dir.Unit * S.FlySpeed) or Vector3.zero
+    local lift = Vector3.new(0, Utils.flightIntroLift and Utils.flightIntroLift() or 0, 0)
+    bv.Velocity = ((dir.Magnitude > 0) and (dir.Unit * S.FlySpeed) or Vector3.zero) + lift
     bg.CFrame = cf * CFrame.Angles(math.rad(lean), 0, 0)
 end
 
@@ -2875,6 +2876,7 @@ local flightVertical            -- nil / "Up" / "Down" (con histeresis para que 
 local flightActiveSpeed
 local flightLastPos, flightLastTime
 local flightNotified = {}
+local flightIntro               -- mortal de despegue en curso: { track, jumpAt, deadline }
 
 local function setFlightAnimateEnabled(enabled)
     if enabled then
@@ -2898,6 +2900,10 @@ end
 
 function Utils.stopFlightAnimation()
     flightAnimationGeneration += 1
+    if flightIntro and flightIntro.track then
+        pcall(function() flightIntro.track:Stop(0.12); flightIntro.track:Destroy() end)
+    end
+    flightIntro = nil
     for _, track in pairs(flightTracks) do
         pcall(function() track:Stop(0.12); track:Destroy() end)
     end
@@ -3054,7 +3060,87 @@ local function loadFlightTrackAsync(animator, character, humanoid, assetId)
         track.Looped = true
         flightTracks[assetId] = track
         -- solo se activa si sigue siendo la que se necesita (el siguiente frame la selecciona)
-        if activeFlightAnimation == nil then activateFlightTrack(assetId) end
+        if activeFlightAnimation == nil and not flightIntro then activateFlightTrack(assetId) end
+    end)
+end
+
+-- ===== Mortal hacia atras al despegar =====
+-- Asset del catalogo: "Paquete de animacion de voltereta hacia atras - carrera".
+local BACKFLIP_ID = "106493275043972"
+local BACKFLIP_HEIGHT, BACKFLIP_RISE = 12, 0.7   -- studs que sube y en cuantos segundos
+
+local function loadBackflip(animator, generation)
+    local track, usedId
+    local function attempt(animId)
+        if track or not animId then return end
+        track = tryLoadFlightTrack(animator, animId, generation)
+        if track then usedId = animId end
+    end
+    attempt(flightResolved[BACKFLIP_ID])
+    attempt("rbxassetid://" .. BACKFLIP_ID)
+    if not track and generation == flightAnimationGeneration then
+        attempt(resolveCatalogAnimationId(BACKFLIP_ID))
+    end
+    if usedId then flightResolved[BACKFLIP_ID] = usedId end
+    return track
+end
+
+-- true mientras dura la mortal (las animaciones normales de vuelo esperan)
+local function flightIntroActive()
+    local intro = flightIntro
+    if not intro then return false end
+    if os.clock() < intro.deadline then return true end
+    flightIntro = nil
+    if intro.track then pcall(function() intro.track:Stop(0.25) end) end
+    flightLastPos, flightLastTime = nil, nil   -- que la subida no cuente como "subiendo"
+    return false
+end
+
+-- Velocidad extra hacia arriba (studs/s) para el salto del despegue.
+function Utils.flightIntroLift()
+    if not flightIntroActive() or not flightIntro.jumpAt then return 0 end
+    local t = (os.clock() - flightIntro.jumpAt) / BACKFLIP_RISE
+    if t >= 1 then return 0 end
+    return (2 * BACKFLIP_HEIGHT / BACKFLIP_RISE) * (1 - t)
+end
+
+function Utils.playFlightIntro(character, humanoid)
+    local S = State.S
+    if S.FlyBackflip == false or S.FlightAnimSet == "Off" then return end
+    if not character or not humanoid or humanoid.Health <= 0 or humanoid.RigType ~= Enum.HumanoidRigType.R15 then return end
+    local animator = humanoid:FindFirstChildOfClass("Animator")
+    if not animator then
+        animator = Instance.new("Animator")
+        animator.Parent = humanoid
+    end
+    Utils.stopFlightAnimation()
+    flightAnimationAnimator = animator
+    local intro = { deadline = os.clock() + 4 }
+    flightIntro = intro
+    setFlightAnimateEnabled(false)
+    local generation = flightAnimationGeneration
+
+    local set = FLIGHT_ANIM_SETS[S.FlightAnimSet or "Flight Pack"] or FLIGHT_ANIM_SETS["Flight Pack"]
+    loadFlightTrackAsync(animator, character, humanoid, set.Idle)   -- lista para cuando termine
+
+    task.spawn(function()
+        local track = loadBackflip(animator, generation)
+        if flightIntro ~= intro then
+            if track then pcall(function() track:Destroy() end) end
+            return
+        end
+        intro.jumpAt = os.clock()
+        if not track then
+            intro.deadline = intro.jumpAt + BACKFLIP_RISE   -- solo el salto
+            warn("[NEXOS] No se pudo cargar la mortal " .. BACKFLIP_ID)
+            if Utils.notify then pcall(Utils.notify, "La animacion de mortal no cargo: " .. BACKFLIP_ID) end
+            return
+        end
+        intro.track = track
+        track.Priority = Enum.AnimationPriority.Action4
+        track.Looped = false
+        track:Play(0.1, 1, 1)
+        intro.deadline = intro.jumpAt + math.clamp(track.Length - 0.05, 0.4, 2)
     end)
 end
 
@@ -3083,6 +3169,8 @@ function Utils.setFlightAnimationState(character, humanoid, moving, fast, setOve
         Utils.stopFlightAnimation()
         flightAnimationAnimator = animator
     end
+
+    if flightIntroActive() then return end
 
     -- Subir / bajar: por teclas (Espacio / Ctrl / C / botones moviles) y, ademas, por el
     -- movimiento real del personaje (velocidad o cambio de posicion), asi funciona con
@@ -3360,6 +3448,7 @@ Utils.flyOn = function()
     if not char or not hrp or not hum then return end
     flySession = {hum = hum, previous = hum.PlatformStand}
     if wallHum == hum then flySession.previous = wallPrevious end
+    Utils.playFlightIntro(char, hum)
     Utils.playFlightAnimation(char, hum)
     Utils.startFlightEffects(hrp)
     hum.PlatformStand = true
