@@ -64,6 +64,8 @@ default("AutoFarmTool", "")
 default("AutoFarmAttackRate", 0.12)
 default("AutoFarmArriveWait", 0.3)   -- espera tras llegar, antes de recoger
 default("AutoFarmDelay", 0.25)       -- tiempo que se queda recogiendo
+default("AutoFarmStay", 1.2)          -- tiempo MINIMO que te quedas en cada cofre/objeto antes de ir al siguiente
+default("AutoFarmBetween", 0.35)      -- pausa entre un objetivo y el siguiente
 default("AutoFarmRevisit", 4)
 default("AutoFarmTimeout", 10)
 default("AutoFarmMinHP", 0)
@@ -435,6 +437,8 @@ local function finishTarget(e, cooldown)
     farm.blacklist[e.key] = os.clock() + (cooldown or 3)
     farm.target = nil
     farm.arrivedAt = nil
+    farm.holdPos = nil
+    farm.nextAt = os.clock() + (tonumber(S.AutoFarmBetween) or 0.35)
 end
 
 ----------------------------------------------------------------------
@@ -468,6 +472,16 @@ local function step(dt)
     magnetPass(hrp, now)
 
     local e = farm.target
+    -- Quedarse un rato en cada cofre/objeto: aunque el juego lo borre o lo marque como recogido al
+    -- instante, no saltes al siguiente hasta cumplir el tiempo minimo (AutoFarmStay).
+    if e and e.kind ~= "mob" and farm.arrivedAt then
+        local stay = tonumber(S.AutoFarmStay) or 1.2
+        if now - farm.arrivedAt < stay and (not entryPos(e) or consumed(e)) then
+            if farm.holdPos then moveTo(hrp, farm.holdPos, dt) end
+            setStatus(string.format("Recogiendo... %.1fs", stay - (now - farm.arrivedAt)))
+            return
+        end
+    end
     if e then
         local pos = entryPos(e)
         if not pos or consumed(e) or (now - farm.targetSince) > (tonumber(S.AutoFarmTimeout) or 10) then
@@ -478,6 +492,7 @@ local function step(dt)
         end
     end
     if not e then
+        if farm.nextAt and now < farm.nextAt then return end
         e = pickTarget(hrp.Position, now)
         if not e then
             setStatus(string.format("Buscando... (items %d / mobs %d)", #farm.items, #farm.npcs))
@@ -535,14 +550,16 @@ local function step(dt)
             if e.inst:IsA("Model") then pcall(function() e.inst:PivotTo(goal) end) else part.CFrame = goal end
             farm.arrivedAt = farm.arrivedAt or now
         else
-            if moveTo(hrp, part.Position + Vector3.new(0, 2, 0), dt) then
+            local goal = part.Position + Vector3.new(0, 2, 0)
+            if moveTo(hrp, goal, dt) then
                 farm.arrivedAt = farm.arrivedAt or now
+                farm.holdPos = goal
             end
         end
         -- ESPERA a que el juego te registre en el sitio, luego recoge
         if farm.arrivedAt and now - farm.arrivedAt >= arriveWait then
             fireTouch(hrp, e)
-            if now - farm.arrivedAt >= arriveWait + (tonumber(S.AutoFarmDelay) or 0.25) then
+            if now - farm.arrivedAt >= math.max(arriveWait + (tonumber(S.AutoFarmDelay) or 0.25), tonumber(S.AutoFarmStay) or 1.2) then
                 farm.collected = farm.collected + 1
                 finishTarget(e, tonumber(S.AutoFarmRevisit) or 4)
             end
@@ -552,8 +569,10 @@ local function step(dt)
     elseif e.kind == "prompt" then
         local part = e.part
         local prompt = e.inst
-        if moveTo(hrp, part.Position + Vector3.new(0, 2.5, 0), dt) then
+        local pgoal = part.Position + Vector3.new(0, 2.5, 0)
+        if moveTo(hrp, pgoal, dt) then
             farm.arrivedAt = farm.arrivedAt or now
+            farm.holdPos = pgoal
         end
         if S.AutoFarmInstantPrompt then pcall(function() prompt.HoldDuration = 0 end) end
         if farm.arrivedAt and now - farm.arrivedAt >= math.max(arriveWait, 0.15) then
@@ -569,7 +588,7 @@ local function step(dt)
                 end
             end
             local hold = S.AutoFarmInstantPrompt and 0 or (prompt.HoldDuration or 0)
-            if now - farm.arrivedAt >= arriveWait + math.max(tonumber(S.AutoFarmDelay) or 0.25, hold + 0.2) then
+            if now - farm.arrivedAt >= math.max(arriveWait + math.max(tonumber(S.AutoFarmDelay) or 0.25, hold + 0.2), tonumber(S.AutoFarmStay) or 1.2) then
                 farm.collected = farm.collected + 1
                 finishTarget(e, 6)
             end
@@ -705,6 +724,8 @@ end, function(drawer)
     toggle(drawer, "Tocar desde lejos (firetouch)", "AutoFarmTouchAfar")
     slider(drawer, "Espera al llegar, antes de recoger (ms)", 0, 2000, "AutoFarmArriveWait", true)
     slider(drawer, "Tiempo recogiendo (ms)", 50, 2000, "AutoFarmDelay", true)
+    slider(drawer, "Quedarse en cada cofre/objeto, minimo (ms)", 0, 6000, "AutoFarmStay", true)
+    slider(drawer, "Pausa entre objetivos (ms)", 0, 3000, "AutoFarmBetween", true)
     slider(drawer, "Revisitar item tras (s)", 1, 30, "AutoFarmRevisit")
 
     addSectionHeader(drawer, "Movimiento")

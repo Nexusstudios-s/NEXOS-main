@@ -887,7 +887,7 @@ local Modules = {
     "Modules/Misc/UIPolish",
     "Modules/Misc/CommandBar",
     "Modules/Misc/ServerBrowser",
-    "Modules/Player/PlayerCard", "Modules/Render/Wallhack", "Modules/World/AutoFarm", "Modules/Misc/ChatBridge", "Modules/Movement/FlyCarry", "Modules/Combat/AutoKill", "Modules/Troll/TrollHub", "Modules/Movement/FlightTrail", "Modules/Render/FPSCounter", "Modules/Misc/AppleGlass", "Modules/Player/AvatarAssets"
+    "Modules/Player/PlayerCard", "Modules/Render/Wallhack", "Modules/World/AutoFarm", "Modules/Misc/ChatBridge", "Modules/Movement/FlyCarry", "Modules/Combat/AutoKill", "Modules/Troll/TrollHub", "Modules/Movement/FlightTrail", "Modules/Render/FPSCounter", "Modules/Misc/AppleGlass", "Modules/Player/AvatarAssets", "Modules/Combat/HitboxExpander", "Modules/Player/AntiStun", "Modules/Player/PlayerTeleport", "Modules/Movement/VehicleHub", "Modules/Misc/RemoteSpy", "Modules/Render/ItemESP", "Modules/Misc/PhotoMode", "Modules/World/WaypointManager"
 }
 
 local hasFileSystem = (writefile and readfile and isfile and makefolder and isfolder)
