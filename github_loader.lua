@@ -843,6 +843,7 @@ local Modules = {
     "Modules/World/FireTouchinterests",
     "Modules/World/Blackhole",
     "Modules/World/WaypointManager",
+    "Modules/World/PartPowers",
 
     "Modules/Misc/ServerControls",
     "Modules/Misc/FavoritesManager",

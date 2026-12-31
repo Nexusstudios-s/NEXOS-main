@@ -325,6 +325,7 @@ local Modules = {
     "Modules/World/AntiVoidNet",
     "Modules/World/FireTouchinterests",
     "Modules/World/Blackhole",
+    "Modules/World/PartPowers",
 
     "Modules/Misc/ServerControls",
     "Modules/Misc/FavoritesManager",
