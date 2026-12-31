@@ -2861,11 +2861,16 @@ local FLIGHT_ANIM_SETS = {
     -- Paquete de heroe arana: inactiva, caminata, carrera, salto (subir) y caida (bajar).
     ["Spider"] = { Idle = "71162254028260", Move = "103488315417396", Fast = "123299523395607",
                    Up = "125615639453882", Down = "129479403155180" },
+    -- Goku Negro: inactiva, caminata y carrera (subir/bajar usan la de movimiento).
+    ["Goku Negro"] = { Idle = "93208613617489", Move = "97145608136124", Fast = "123027004695563" },
+    -- Adam (paquete "gusano flotante"): inactiva, caminata, carrera, salto (subir) y caida (bajar).
+    ["Adam"] = { Idle = "83966848096679", Move = "70494563748278", Fast = "85203857615324",
+                 Up = "70568504283494", Down = "139910696435075" },
     -- Original (Levitation de Roblox).
     ["Levitation"]  = { Idle = "616006778", Move = "616006778", Fast = "616008087" },
 }
 local FLIGHT_ANIM_FALLBACK_SET = "Levitation"
-Utils.FlightAnimSetNames = { "Flight Pack", "Flight Pack Classic", "Poder", "Super Heroes", "Super Heroes 2", "Homelander", "Dios", "Spider", "Levitation", "Off" }
+Utils.FlightAnimSetNames = { "Flight Pack", "Flight Pack Classic", "Poder", "Super Heroes", "Super Heroes 2", "Homelander", "Dios", "Spider", "Goku Negro", "Adam", "Levitation", "Off" }
 
 local flightTracks = {}            -- assetId(string) -> AnimationTrack ya cargado
 local flightResolved = {}          -- assetId(string) -> AnimationId que si funciono (se conserva entre sesiones)
